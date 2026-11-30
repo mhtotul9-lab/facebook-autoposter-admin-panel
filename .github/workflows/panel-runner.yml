@@ -1,0 +1,33 @@
+name: Panel runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-runner
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Publish the queued posts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+      CAPTION_AI_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          sudo apt-get install -y libfribidi0 || true
+          pip install -r requirements-runner.txt
+      - name: Publish
+        run: python runner.py
