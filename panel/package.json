@@ -1,0 +1,9 @@
+{
+  "name": "jolrasi-panel",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": "22.x" },
+  "scripts": { "build": "node build.js", "test": "node test/test.js" },
+  "dependencies": { "@vercel/blob": "^1.0.0", "firebase-admin": "^12.7.0" },
+  "devDependencies": { "esbuild": "^0.24.0" }
+}

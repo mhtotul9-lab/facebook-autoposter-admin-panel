@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>অটো পোস্ট প্যানেল</title>
+<style>
+:root{--bg:#f6f4f1;--card:#fff;--ink:#1d1b19;--mute:#6f6a64;--line:#e3dfda;--brand:#b4325b;--brand-ink:#fff;--ok:#1f7a45;--warn:#9a6700;--bad:#b3261e;--chip:#efe9e4}
+@media(prefers-color-scheme:dark){:root{--bg:#161413;--card:#201d1b;--ink:#f1ece7;--mute:#a29b94;--line:#37322e;--brand:#e0527f;--brand-ink:#1a0d12;--ok:#5fd08d;--warn:#e3b341;--bad:#ff8b82;--chip:#2c2724}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hind Siliguri",system-ui,-apple-system,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;flex:1;min-width:140px}main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+h2{font-size:18px;margin:0 0 10px}h3{font-size:16px;margin:14px 0 6px}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:9px;cursor:pointer}
+button.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);font-weight:600}
+button.danger{color:var(--bad);border-color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%}
+textarea{min-height:78px;resize:vertical}label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grow{flex:1;min-width:150px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.tabs button{border-radius:999px;padding:6px 14px}.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.badge{display:inline-block;padding:1px 9px;border-radius:999px;font-size:13px;background:var(--chip)}
+.b-done{color:var(--ok)}.b-failed{color:var(--bad)}.b-partial,.b-queued,.b-running{color:var(--warn)}.b-skipped{color:var(--mute)}
+.mute{color:var(--mute);font-size:14px}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;background:var(--chip);font-size:14px;margin:2px;cursor:pointer;user-select:none}
+.chip input{width:auto}.chip.on{background:var(--brand);color:var(--brand-ink)}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top;font-size:15px}
+.sched td{vertical-align:middle}.sched input[type=time]{width:120px}.sched select{width:auto;min-width:190px}
+.thumb{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--chip)}
+.q{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.q:last-child{border:0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;display:none;z-index:9;max-width:90vw}
+.stopbar{background:var(--bad);color:#fff;text-align:center;padding:8px;font-weight:600}
+.note{background:var(--chip);border-radius:10px;padding:10px 12px;white-space:pre-wrap}
+pre{white-space:pre-wrap;background:var(--bg);padding:8px;border-radius:8px;font-size:13px;max-height:260px;overflow:auto;margin:6px 0 0}
+.center{max-width:420px;margin:8vh auto}
+progress{width:100%}
+</style>
+</head>
+<body>
+<div id="app"></div><div id="toast"></div>
+<script src="config.js"></script>
+<script src="blob-client.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TYPE_LABEL = { image: "আমার ছবি (কিউ থেকে)", video: "আমার ভিডিও (কিউ থেকে)", morning: "ক্লাসিক সকাল কার্ড", midday: "ক্লাসিক দুপুর কার্ড", evening: "ক্লাসিক রাত কার্ড", campus: "কলেজ/ভার্সিটি পোস্ট", fashion: "ফ্যাশন পোস্ট", life: "মনের কথা পোস্ট" };
+const STATUS_LABEL = { queued: "অপেক্ষায়", running: "চলছে", done: "হয়েছে", failed: "ব্যর্থ", partial: "আংশিক", skipped: "বাদ" };
+const DAYS = ["রবি", "সোম", "মঙ্গল", "বুধ", "বৃহ", "শুক্র", "শনি"];
+const PERM_LABEL = { upload: "ছবি/ভিডিও আপলোড", schedule: "সময়সূচি বদল", postnow: "এখনই পোস্ট", history: "ইতিহাস দেখা" };
+const state = { user: null, data: null, tab: "", biz: "", edit: null, authMode: "login", busy: false };
+let auth, fbUser;
+
+function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.style.background = bad ? "var(--bad)" : ""; t.style.color = bad ? "#fff" : ""; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 4200); }
+async function api(action, body = {}) {
+  const token = await fbUser.getIdToken();
+  const res = await fetch("/api/rpc", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ action, ...body }) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || "সমস্যা হয়েছে (" + res.status + ")");
+  return json;
+}
+async function act(action, body, okMsg) { try { const r = await api(action, body); if (okMsg) toast(okMsg); await load(); return r; } catch (e) { toast(e.message, true); } }
+async function load() { state.data = await api("bootstrap"); render(); }
+const dt = (iso) => iso ? new Date(iso).toLocaleString("bn-BD", { timeZone: "Asia/Dhaka", dateStyle: "short", timeStyle: "short" }) : "";
+
+// ------------------------------------------------------------------ screens
+function render() {
+  const app = $("#app");
+  if (!fbUser) return renderLogin(app);
+  const d = state.data;
+  if (!d) { app.innerHTML = '<div class="center card">লোড হচ্ছে…</div>'; return; }
+  const u = d.user;
+  if (u.status !== "approved") {
+    const msg = { pending: "আপনার রেজিস্ট্রেশন হয়েছে। মালিক অনুমোদন দিলে এখানে কাজ শুরু করতে পারবেন। পরে আবার ঢুকে দেখুন।", rejected: "আপনার অনুরোধ গ্রহণ করা হয়নি।", disabled: "আপনার অ্যাকাউন্ট বন্ধ করা আছে।" }[u.status] || "";
+    app.innerHTML = `<div class="center card"><h2>স্বাগতম, ${esc(u.name)}</h2><p>${esc(msg)}</p><button id="out">বের হন</button> <button id="re">আবার দেখুন</button></div>`;
+    $("#out").onclick = () => signOut(auth); $("#re").onclick = load; return;
+  }
+  const owner = u.role === "owner";
+  const tabs = owner ? [["home", "হোম"], ["biz", "ব্যবসা"], ["users", "ইউজার"], ["req", "অনুরোধ" + (d.pageRequests.filter((r) => r.status === "pending").length ? " ●" : "")], ["log", "লগ"]] : [["home", "হোম"], ["req", "নতুন পেজের অনুরোধ"]];
+  if (!state.tab) state.tab = "home";
+  if (!d.businesses.find((b) => b.id === state.biz)) state.biz = d.businesses[0]?.id || "";
+  app.innerHTML = `${d.stop ? '<div class="stopbar">⛔ জরুরি স্টপ চালু — কোনো পোস্ট যাচ্ছে না</div>' : ""}
+  <header><h1>অটো পোস্ট প্যানেল</h1><span class="mute">${esc(u.name)} · ${owner ? "মালিক" : "কর্মী"}</span>
+  ${owner ? `<button id="stop" class="${d.stop ? "primary" : "danger"}">${d.stop ? "স্টপ তুলে নিন" : "⛔ জরুরি স্টপ"}</button>` : ""}<button id="out">বের হন</button></header>
+  <main><div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${state.tab === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div><div id="view"></div></main>`;
+  $("#out").onclick = () => signOut(auth);
+  if (owner) $("#stop").onclick = () => { if (d.stop || confirm("সব ব্যবসার পোস্ট বন্ধ করবেন?")) act("setStop", { stop: !d.stop }, d.stop ? "স্টপ তোলা হলো" : "সব পোস্ট বন্ধ"); };
+  document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
+  const view = $("#view");
+  ({ home: viewHome, biz: viewBiz, users: viewUsers, req: viewReq, log: viewLog })[state.tab](view, d, owner);
+}
+
+function renderLogin(app) {
+  const reg = state.authMode === "register";
+  app.innerHTML = `<div class="center card"><h2>${reg ? "রেজিস্ট্রেশন" : "লগইন"}</h2>
+  <label>ইমেইল</label><input id="em" type="email" autocomplete="email"><label>পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)</label><input id="pw" type="password" autocomplete="${reg ? "new-password" : "current-password"}">
+  <p><button id="go" class="primary">${reg ? "রেজিস্ট্রেশন করুন" : "লগইন"}</button> <button id="sw">${reg ? "আগে থেকেই অ্যাকাউন্ট আছে" : "নতুন অ্যাকাউন্ট"}</button></p>
+  <p><button id="gg">Google দিয়ে ঢুকুন (মালিকের জন্য)</button></p>${reg ? '<p class="mute">রেজিস্ট্রেশনের পর মালিকের অনুমোদন লাগবে।</p>' : '<p><a href="#" id="fg" class="mute">পাসওয়ার্ড ভুলে গেছেন?</a></p>'}</div>`;
+  $("#sw").onclick = () => { state.authMode = reg ? "login" : "register"; render(); };
+  $("#go").onclick = async () => { try { const e = $("#em").value.trim(), p = $("#pw").value; await (reg ? createUserWithEmailAndPassword(auth, e, p) : signInWithEmailAndPassword(auth, e, p)); } catch (err) { toast(authMsg(err), true); } };
+  $("#gg").onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (err) { toast(authMsg(err), true); } };
+  const fg = $("#fg"); if (fg) fg.onclick = async (ev) => { ev.preventDefault(); const e = $("#em").value.trim(); if (!e) return toast("আগে ইমেইল লিখুন", true); try { await sendPasswordResetEmail(auth, e); toast("পাসওয়ার্ড বদলের লিংক ইমেইলে পাঠানো হয়েছে"); } catch (err) { toast(authMsg(err), true); } };
+}
+function authMsg(e) { const c = e.code || ""; return c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") ? "ইমেইল বা পাসওয়ার্ড ভুল" : c.includes("email-already") ? "এই ইমেইলে আগেই অ্যাকাউন্ট আছে" : c.includes("weak-password") ? "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে" : c.includes("popup-closed") ? "লগইন বাতিল হয়েছে" : e.message; }
+
+// ------------------------------------------------------------------ home: one business at a time
+function bizPicker(d) {
+  if (d.businesses.length <= 1) return "";
+  return `<div class="row" style="margin-bottom:12px"><label style="margin:0">ব্যবসা:</label><select id="pick" class="grow">${d.businesses.map((b) => `<option value="${esc(b.id)}" ${b.id === state.biz ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>`;
+}
+function viewHome(v, d, owner) {
+  const u = d.user;
+  if (!d.businesses.length) { v.innerHTML = `<div class="card"><h2>এখনো কোনো পেজ দেওয়া হয়নি</h2><p>মালিক আপনাকে একটা পেজ দিলে এখানে দেখা যাবে।</p>${u.instructions ? `<div class="note">${esc(u.instructions)}</div>` : ""}</div>`; return; }
+  const b = d.businesses.find((x) => x.id === state.biz);
+  const can = (p) => owner || (u.perms[b.id] || {})[p];
+  const queue = d.media.filter((m) => m.businessId === b.id && m.status === "queued");
+  const imgs = queue.filter((m) => m.kind === "image").length, vids = queue.filter((m) => m.kind === "video").length;
+  v.innerHTML = `${bizPicker(d)}
+  ${!owner && u.instructions ? `<div class="card"><h2>মালিকের নির্দেশনা</h2><div class="note">${esc(u.instructions)}</div></div>` : ""}
+  <div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(b.name)} <span class="badge">${esc(b.category || "")}</span></h2>
+    <span class="${b.active ? "ok" : "bad"}">${b.active ? "চালু" : "বন্ধ"}</span></div>
+    <p class="mute" style="margin:6px 0 0">Facebook পেজ ${esc(b.pageId)} · ${b.hasFbToken ? "টোকেন বসানো আছে ✓" : '<span class="bad">টোকেন নেই — মালিককে জানান</span>'} ·
+    ${["facebook", "instagram", "pinterest"].filter((s) => b.platforms[s]).join(", ") || "কোনো সাইট চালু নেই"}</p>
+    <p style="margin:6px 0 0">কিউতে: <b class="${imgs < 3 ? "warn" : ""}">${imgs}টা ছবি</b>, <b class="${vids < 1 ? "warn" : ""}">${vids}টা ভিডিও</b>${imgs < 3 || vids < 1 ? ' <span class="warn">— শেষ হয়ে আসছে, আরও যোগ করুন</span>' : ""}</p></div>
+  ${can("upload") ? `<div class="card"><h2>ছবি / ভিডিও যোগ করুন</h2>
+    <label>ফাইল (ছবি: JPG/PNG, ভিডিও: MP4)</label><input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime">
+    <label>ক্যাপশন ${b.kind === "classic" ? "(ফাঁকা রাখলে নিজে লিখে নেবে)" : "(বাধ্যতামূলক)"}</label><textarea id="cap" placeholder="প্রথম লাইনে এমন কিছু লিখুন যাতে মানুষ থেমে পড়ে…\n\n#হ্যাশট্যাগ"></textarea>
+    <p><button id="up" class="primary">আপলোড করুন</button></p><progress id="prog" value="0" max="100" style="display:none"></progress></div>` : ""}
+  <div class="card"><h2>কিউ (পোস্টের অপেক্ষায়)</h2>${queue.length ? queue.map((m) => `<div class="q">${m.kind === "image" ? `<img class="thumb" src="${esc(m.url)}" loading="lazy" alt="">` : '<div class="thumb" style="display:grid;place-items:center">🎬</div>'}
+    <div class="grow"><b>${esc(m.name)}</b> <span class="mute">· ${m.kind === "image" ? "ছবি" : "ভিডিও"} · ${esc(dt(m.order))} · ${esc(m.uploadedBy || "")}</span>
+    ${m.error ? `<div class="bad" style="font-size:14px">শেষ সমস্যা: ${esc(m.error)}</div>` : ""}
+    <textarea data-cap="${esc(m.id)}" ${can("upload") ? "" : "disabled"}>${esc(m.caption)}</textarea>
+    ${can("upload") ? `<button data-savecap="${esc(m.id)}">ক্যাপশন সেভ</button> <button class="danger" data-del="${esc(m.id)}">মুছুন</button>` : ""}</div></div>`).join("") : '<p class="mute">কিউ খালি।</p>'}</div>
+  ${can("schedule") ? scheduleCard(b) : ""}
+  ${can("postnow") ? `<div class="card"><h2>এখনই পোস্ট</h2><div class="row"><select id="nowtype" class="grow">${typesFor(b).map((t) => `<option value="${t}">${esc(TYPE_LABEL[t])}</option>`).join("")}</select><button id="now" class="primary">এখনই পোস্ট করুন</button></div><p class="mute">১–৩ মিনিটের মধ্যে চালু হবে, ফলাফল নিচের ইতিহাসে দেখা যাবে।</p></div>` : ""}
+  ${can("history") ? historyCard(d, b) : ""}`;
+  const pick = $("#pick"); if (pick) pick.onchange = () => { state.biz = pick.value; state.edit = null; render(); };
+  v.querySelectorAll("[data-savecap]").forEach((x) => (x.onclick = () => act("updateMedia", { id: x.dataset.savecap, caption: v.querySelector(`[data-cap="${x.dataset.savecap}"]`).value }, "ক্যাপশন সেভ হয়েছে")));
+  v.querySelectorAll("[data-del]").forEach((x) => (x.onclick = () => confirm("মুছে ফেলবেন?") && act("deleteMedia", { id: x.dataset.del }, "মোছা হয়েছে")));
+  if ($("#up")) $("#up").onclick = () => upload(b);
+  if ($("#now")) $("#now").onclick = () => act("postNow", { businessId: b.id, type: $("#nowtype").value }, "পোস্টের কাজ শুরু হয়েছে");
+  bindSchedule(v, b);
+}
+const typesFor = (b) => b.kind === "classic" ? ["image", "video", "morning", "midday", "evening", "campus", "fashion", "life"] : ["image", "video"];
+
+async function upload(b) {
+  const f = $("#file").files[0], caption = $("#cap").value.trim();
+  if (!f) return toast("আগে ফাইল বাছুন", true);
+  if (b.kind !== "classic" && !caption) return toast("ক্যাপশন লিখুন", true);
+  const kind = f.type.startsWith("video") ? "video" : "image";
+  if (kind === "image" && f.type === "image/webp") toast("WebP হলে JPG-তে বদলে দিলে ভালো হয়");
+  const btn = $("#up"), prog = $("#prog"); btn.disabled = true; prog.style.display = "block";
+  try {
+    const token = await fbUser.getIdToken();
+    const blob = await window.BlobClient.upload(f.name, f, { access: "public", handleUploadUrl: "/api/upload", clientPayload: JSON.stringify({ token, businessId: b.id }), multipart: f.size > 20e6, onUploadProgress: (p) => (prog.value = p.percentage) });
+    await api("addMedia", { businessId: b.id, kind, url: blob.url, name: f.name, caption });
+    toast("আপলোড হয়েছে, কিউতে যোগ হলো"); await load();
+  } catch (e) { toast(e.message, true); btn.disabled = false; prog.style.display = "none"; }
+}
+
+function scheduleCard(b) {
+  const rows = state.edit && state.edit.biz === b.id ? state.edit.rows : (b.schedule || []).map((e) => ({ ...e }));
+  const row = (e, i) => `<tr><td><input type="checkbox" data-r="${i}" data-f="enabled" ${e.enabled !== false ? "checked" : ""}></td>
+    <td><input type="time" data-r="${i}" data-f="time" value="${esc(e.time)}"></td>
+    <td><select data-r="${i}" data-f="type">${typesFor(b).map((t) => `<option value="${t}" ${e.type === t ? "selected" : ""}>${esc(TYPE_LABEL[t])}</option>`).join("")}</select></td>
+    <td>${DAYS.map((n, d) => `<label class="chip ${(e.days || [0, 1, 2, 3, 4, 5, 6]).includes(d) ? "on" : ""}"><input type="checkbox" hidden data-r="${i}" data-day="${d}" ${(e.days || [0, 1, 2, 3, 4, 5, 6]).includes(d) ? "checked" : ""}>${n}</label>`).join("")}</td>
+    <td><button class="danger" data-rm="${i}">✕</button></td></tr>`;
+  return `<div class="card"><h2>সময়সূচি <span class="mute">(ঢাকার সময়)</span></h2>
+  <div style="overflow-x:auto"><table class="sched"><tr><th>চালু</th><th>সময়</th><th>কী পোস্ট</th><th>কোন কোন দিন</th><th></th></tr>${rows.map(row).join("") || '<tr><td colspan="5" class="mute">কোনো সময় দেওয়া নেই</td></tr>'}</table></div>
+  <p class="row"><button id="addrow">+ সময় যোগ</button><button id="preset">প্রস্তাবিত সময় বসান</button><button id="savesch" class="primary">সময়সূচি সেভ</button></p>
+  <p class="mute">সময়ের ৫০ মিনিটের মধ্যে পোস্ট চালু হবে। GitHub মাঝে মাঝে ৫–১৫ মিনিট দেরি করে।</p></div>`;
+}
+function bindSchedule(v, b) {
+  if (!$("#savesch")) return;
+  const rows = () => (state.edit && state.edit.biz === b.id ? state.edit.rows : (state.edit = { biz: b.id, rows: (b.schedule || []).map((e) => ({ ...e })) }).rows);
+  v.querySelectorAll("[data-f]").forEach((el) => (el.onchange = () => { const r = rows()[+el.dataset.r]; r[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value; }));
+  v.querySelectorAll("[data-day]").forEach((el) => (el.onchange = () => { const r = rows()[+el.dataset.r]; const s = new Set(r.days || [0, 1, 2, 3, 4, 5, 6]); el.checked ? s.add(+el.dataset.day) : s.delete(+el.dataset.day); r.days = [...s].sort(); render(); }));
+  v.querySelectorAll("[data-rm]").forEach((el) => (el.onclick = () => { rows().splice(+el.dataset.rm, 1); render(); }));
+  $("#addrow").onclick = () => { rows().push({ time: "19:00", type: "image", days: [0, 1, 2, 3, 4, 5, 6], enabled: true }); render(); };
+  $("#preset").onclick = () => { if (!confirm("বর্তমান তালিকা বদলে প্রস্তাবিত সময় বসবে (সেভ না করা পর্যন্ত কিছু বদলাবে না)।")) return; const t = [["09:30", "image"], ["12:45", "image"], ["19:00", "image"], ["21:15", "video"], ["22:30", "image"]]; state.edit = { biz: b.id, rows: t.map(([time, type]) => ({ time, type, days: [0, 1, 2, 3, 4, 5, 6], enabled: true })) }; render(); };
+  $("#savesch").onclick = async () => { const r = await act("saveSchedule", { businessId: b.id, schedule: rows() }, "সময়সূচি সেভ হয়েছে"); if (r) state.edit = null; render(); };
+}
+function historyCard(d, b) {
+  const runs = d.runs.filter((r) => r.businessId === b.id);
+  return `<div class="card"><h2>ইতিহাস</h2>${runs.length ? `<table>${runs.map((r) => `<tr><td>${esc(dt(r.finishedAt || r.createdAt))}</td><td>${esc(TYPE_LABEL[r.type] || r.type)}${r.manual ? " (হাতে)" : ""}</td>
+  <td><span class="badge b-${esc(r.status)}">${esc(STATUS_LABEL[r.status] || r.status)}</span>${r.message ? `<details><summary class="mute">বিস্তারিত</summary><pre>${esc(r.message)}</pre></details>` : ""}</td></tr>`).join("")}</table>` : '<p class="mute">এখনো কোনো পোস্ট হয়নি।</p>'}</div>`;
+}
+
+// ------------------------------------------------------------------ owner: businesses
+function viewBiz(v, d) {
+  const sel = state.editBiz;
+  const blank = { id: "", name: "", category: "", brandNameBn: "", kind: "custom", pageId: "", igId: "", pinterestBoardId: "", pinterestLink: "", platforms: { facebook: true, instagram: false, pinterest: false }, aiCaptions: false, active: true };
+  const b = sel === "new" ? blank : d.businesses.find((x) => x.id === sel);
+  v.innerHTML = `<div class="card"><h2>ব্যবসা</h2><div class="row">${d.businesses.map((x) => `<button data-sel="${esc(x.id)}" class="${sel === x.id ? "primary" : ""}">${esc(x.name)}</button>`).join("")}<button data-sel="new" class="${sel === "new" ? "primary" : ""}">+ নতুন ব্যবসা</button></div></div>
+  ${b ? `<div class="card"><h2>${b.id ? esc(b.name) : "নতুন ব্যবসা"}</h2>
+  <div class="row"><div class="grow"><label>নাম</label><input id="f-name" value="${esc(b.name)}"></div><div class="grow"><label>ক্যাটাগরি (যেমন ফ্যাশন, অর্গানিক ফুড)</label><input id="f-category" value="${esc(b.category)}"></div></div>
+  <label>ধরন</label><select id="f-kind"><option value="custom" ${b.kind === "custom" ? "selected" : ""}>সাধারণ — নিজের ছবি/ভিডিও ক্যাপশনসহ পোস্ট</option><option value="classic" ${b.kind === "classic" ? "selected" : ""}>ক্লাসিক (জলরাশি-ধাঁচ) — কার্ড, কলেজ/ফ্যাশন/মনের কথা পোস্টসহ</option></select>
+  <label>কার্ডের নিচে ব্র্যান্ডের নাম (শুধু ক্লাসিকে লাগে)</label><input id="f-brand" value="${esc(b.brandNameBn)}">
+  <div class="row"><div class="grow"><label>Facebook Page ID</label><input id="f-page" inputmode="numeric" value="${esc(b.pageId)}"></div><div class="grow"><label>Instagram ID (ফাঁকা রাখলে নিজে খুঁজবে)</label><input id="f-ig" inputmode="numeric" value="${esc(b.igId)}"></div></div>
+  <div class="row"><div class="grow"><label>Pinterest Board ID</label><input id="f-pb" value="${esc(b.pinterestBoardId)}"></div><div class="grow"><label>Pinterest পিনের লিংক (ঐচ্ছিক)</label><input id="f-pl" value="${esc(b.pinterestLink)}"></div></div>
+  <label>কোন কোন সাইটে পোস্ট হবে</label><div class="row">${["facebook", "instagram", "pinterest"].map((s) => `<label class="chip" style="margin:0"><input type="checkbox" id="f-p-${s}" ${b.platforms[s] ? "checked" : ""}> ${s}</label>`).join("")}</div>
+  <div class="row" style="margin-top:8px"><label class="chip"><input type="checkbox" id="f-active" ${b.active !== false ? "checked" : ""}> ব্যবসা চালু</label><label class="chip"><input type="checkbox" id="f-ai" ${b.aiCaptions ? "checked" : ""}> AI ক্যাপশন (শুধু ক্লাসিক)</label></div>
+  <p><button id="save-biz" class="primary">সেভ</button> ${b.id ? '<button id="del-biz" class="danger">ব্যবসা মুছুন</button>' : ""}</p></div>
+  ${b.id ? `<div class="card"><h2>টোকেন</h2><p class="mute">টোকেন এনক্রিপ্ট হয়ে সার্ভারে থাকে। সেভের পর আর দেখা যায় না, কর্মীরাও কখনো দেখে না। ফাঁকা রাখলে আগেরটাই থাকে।</p>
+  <label>Facebook System User টোকেন ${b.hasFbToken ? '<span class="ok">(বসানো আছে ✓)</span>' : '<span class="bad">(নেই)</span>'}</label><input id="t-fb" type="password" autocomplete="off" placeholder="নতুন টোকেন পেস্ট করুন">
+  <label>Pinterest টোকেন ${b.hasPinterestToken ? '<span class="ok">(বসানো আছে ✓)</span>' : ""}</label><input id="t-pin" type="password" autocomplete="off">
+  <p><button id="save-tok" class="primary">টোকেন সেভ</button></p></div>` : ""}` : ""}`;
+  v.querySelectorAll("[data-sel]").forEach((x) => (x.onclick = () => { state.editBiz = x.dataset.sel; render(); }));
+  if (!b) return;
+  $("#save-biz").onclick = async () => {
+    const r = await act("saveBusiness", { id: b.id || undefined, name: $("#f-name").value, category: $("#f-category").value, brandNameBn: $("#f-brand").value, kind: $("#f-kind").value, pageId: $("#f-page").value, igId: $("#f-ig").value,
+      pinterestBoardId: $("#f-pb").value, pinterestLink: $("#f-pl").value, platforms: { facebook: $("#f-p-facebook").checked, instagram: $("#f-p-instagram").checked, pinterest: $("#f-p-pinterest").checked }, active: $("#f-active").checked, aiCaptions: $("#f-ai").checked }, "সেভ হয়েছে");
+    if (r && r.id) { state.editBiz = r.id; render(); }
+  };
+  if ($("#del-biz")) $("#del-biz").onclick = () => confirm("ব্যবসা, তার সময়সূচি আর টোকেন মুছে যাবে। নিশ্চিত?") && act("deleteBusiness", { id: b.id }, "মোছা হয়েছে").then(() => { state.editBiz = ""; render(); });
+  if ($("#save-tok")) $("#save-tok").onclick = async () => { const r = await act("setSecret", { id: b.id, fbToken: $("#t-fb").value, pinterestToken: $("#t-pin").value }, "টোকেন সেভ হয়েছে (এনক্রিপ্ট করা)"); if (r) { $("#t-fb").value = ""; $("#t-pin").value = ""; } };
+}
+
+// ------------------------------------------------------------------ owner: users
+function viewUsers(v, d) {
+  const users = d.users.filter((u) => u.role !== "owner");
+  v.innerHTML = users.length ? users.map((u) => `<div class="card" data-u="${esc(u.uid)}"><div class="row"><h2 class="grow" style="margin:0">${esc(u.name)} <span class="mute">${esc(u.email)}</span></h2><span class="badge">${esc({ pending: "অপেক্ষমাণ", approved: "অনুমোদিত", rejected: "বাতিল", disabled: "বন্ধ" }[u.status])}</span></div>
+  <label>কোন কোন ব্যবসায় কাজ করবে</label><div class="row">${d.businesses.map((b) => `<label class="chip ${u.businessIds.includes(b.id) ? "on" : ""}" style="margin:0"><input type="checkbox" hidden data-bz="${esc(b.id)}" ${u.businessIds.includes(b.id) ? "checked" : ""}>${esc(b.name)}</label>`).join("") || '<span class="mute">আগে ব্যবসা বানান</span>'}</div>
+  ${d.businesses.filter((b) => u.businessIds.includes(b.id)).map((b) => `<div style="margin-top:8px"><b>${esc(b.name)}</b> — অনুমতি: ${Object.keys(PERM_LABEL).map((p) => `<label class="chip" style="margin:2px"><input type="checkbox" data-pm="${esc(b.id)}:${p}" ${((u.perms[b.id] || {})[p]) ? "checked" : ""}> ${esc(PERM_LABEL[p])}</label>`).join("")}</div>`).join("")}
+  <label>নির্দেশনা (এই কর্মী নিজের স্ক্রিনে এটা দেখবে)</label><textarea data-ins>${esc(u.instructions)}</textarea>
+  <p class="row"><button class="primary" data-save>সেভ</button>${u.status !== "approved" ? '<button data-st="approved" class="primary">অনুমোদন দিন</button>' : '<button data-st="disabled" class="danger">বন্ধ করুন</button>'}${u.status === "pending" ? '<button data-st="rejected" class="danger">বাতিল</button>' : ""}</p></div>`).join("") : '<div class="card"><p>এখনো কেউ রেজিস্ট্রেশন করেনি। কর্মীকে এই লিংক দিন, তারা "নতুন অ্যাকাউন্ট" চেপে রেজিস্ট্রেশন করবে, তারপর এখানে অনুমোদন দেবেন।</p></div>';
+  v.querySelectorAll("[data-u]").forEach((card) => {
+    const uid = card.dataset.u, u = users.find((x) => x.uid === uid);
+    const collect = () => { const ids = [...card.querySelectorAll("[data-bz]")].filter((x) => x.checked).map((x) => x.dataset.bz); const perms = {}; ids.forEach((id) => (perms[id] = {})); card.querySelectorAll("[data-pm]").forEach((x) => { const [id, p] = x.dataset.pm.split(":"); if (perms[id]) perms[id][p] = x.checked; }); ids.forEach((id) => { if (!card.querySelector(`[data-pm^="${id}:"]`)) perms[id] = u.perms[id] || { upload: true, schedule: true, postnow: false, history: true }; }); return { businessIds: ids, perms, instructions: card.querySelector("[data-ins]").value }; };
+    card.querySelectorAll("[data-bz]").forEach((x) => (x.onchange = async () => { const c = collect(); await act("updateUser", { uid, ...c }); }));
+    card.querySelector("[data-save]").onclick = () => act("updateUser", { uid, ...collect() }, "সেভ হয়েছে");
+    card.querySelectorAll("[data-st]").forEach((x) => (x.onclick = () => act("updateUser", { uid, status: x.dataset.st, ...collect() }, "হয়েছে")));
+  });
+}
+
+// ------------------------------------------------------------------ requests, log
+function viewReq(v, d, owner) {
+  if (!owner) {
+    v.innerHTML = `<div class="card"><h2>আরও একটা পেজ চালাতে চান?</h2><p class="mute">একাধিক পেজের জন্য মালিকের অনুমতি লাগে। অনুরোধ পাঠান।</p><label>পেজের নাম</label><input id="rq-name"><label>কিছু বলার থাকলে</label><textarea id="rq-note"></textarea><p><button id="rq" class="primary">অনুরোধ পাঠান</button></p></div>
+    <div class="card"><h2>আমার অনুরোধ</h2>${d.pageRequests.map((r) => `<p>${esc(r.name)} — <b>${esc({ pending: "অপেক্ষায়", approved: "অনুমোদিত", rejected: "বাতিল" }[r.status])}</b> <span class="mute">${esc(dt(r.at))}</span></p>`).join("") || '<p class="mute">কোনো অনুরোধ নেই।</p>'}</div>`;
+    $("#rq").onclick = async () => { const r = await act("requestPage", { name: $("#rq-name").value, note: $("#rq-note").value }, "অনুরোধ পাঠানো হয়েছে"); if (r) render(); };
+    return;
+  }
+  v.innerHTML = `<div class="card"><h2>নতুন পেজের অনুরোধ</h2>${d.pageRequests.map((r) => `<div class="q"><div class="grow"><b>${esc(r.name)}</b> <span class="mute">— ${esc(r.email)} · ${esc(dt(r.at))}</span><div>${esc(r.note)}</div></div>
+  ${r.status === "pending" ? `<div><select data-bz="${esc(r.id)}"><option value="">(ব্যবসা বাছুন)</option>${d.businesses.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select><p><button class="primary" data-ok="${esc(r.id)}">অনুমোদন</button> <button class="danger" data-no="${esc(r.id)}">বাতিল</button></p></div>` : `<span class="badge">${esc(r.status)}</span>`}</div>`).join("") || '<p class="mute">কোনো অনুরোধ নেই।</p>'}
+  <p class="mute">অনুমোদনের আগে "ব্যবসা" ট্যাবে পেজটা বানিয়ে টোকেন বসিয়ে নিন, তারপর এখানে সেই ব্যবসা বেছে অনুমোদন দিন।</p></div>`;
+  v.querySelectorAll("[data-ok]").forEach((x) => (x.onclick = () => { const sel = v.querySelector(`[data-bz="${x.dataset.ok}"]`).value; if (!sel) return toast("কোন ব্যবসাটা দেবেন বাছুন", true); act("resolvePageRequest", { id: x.dataset.ok, approve: true, businessId: sel }, "অনুমোদন দেওয়া হলো"); }));
+  v.querySelectorAll("[data-no]").forEach((x) => (x.onclick = () => act("resolvePageRequest", { id: x.dataset.no, approve: false }, "বাতিল করা হলো")));
+}
+function viewLog(v, d) {
+  v.innerHTML = `<div class="card"><h2>কে কী করেছে</h2><table>${d.audit.map((a) => `<tr><td>${esc(dt(a.at))}</td><td>${esc(a.email)}</td><td>${esc(a.action)} ${esc(a.name || a.businessId || a.target || "")}</td></tr>`).join("")}</table></div>`;
+}
+
+// ------------------------------------------------------------------ start
+try {
+  const cfg = window.FIREBASE_CONFIG;
+  if (!cfg || String(cfg.apiKey).startsWith("PASTE")) throw new Error("config.js-এ Firebase config বসানো হয়নি");
+  auth = getAuth(initializeApp(cfg));
+  onAuthStateChanged(auth, async (u) => { fbUser = u; state.data = null; if (!u) return render(); render(); try { await load(); } catch (e) { toast(e.message, true); } });
+} catch (e) { $("#app").innerHTML = `<div class="center card"><h2>সেটআপ বাকি</h2><p>${esc(e.message)}</p></div>`; }
+</script>
+</body>
+</html>
