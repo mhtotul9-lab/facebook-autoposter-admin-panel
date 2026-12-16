@@ -1,0 +1,87 @@
+// Overview + post log pages.
+import { $, esc, bn, S, icon, ago, fmtDateTime, fmtTime12, nowIn, KINDS, slotCounts, statusBadge, runnerInfo, accountIssues } from './core.js';
+import { githubReady } from './github.js';
+
+function todayRows(id, a) {
+  const tz = a.timezone || 'Asia/Dhaka'; const now = nowIn(tz);
+  const st = S.states[id] && S.states[id].date === now.date ? S.states[id] : { done: {}, attempts: {} };
+  const slots = (a.slots || []).filter((s) => s.enabled !== false && (!(s.days || []).length || s.days.includes(now.weekday))).sort((x, y) => String(x.time).localeCompare(String(y.time)));
+  return slots.map((s) => {
+    const res = (st.done || {})[s.id];
+    let cls = ''; let label = '';
+    if (res === 'ok') { cls = 'done'; label = '<span class="badge b-ok">পোস্ট হয়েছে</span>'; } else if (res === 'partial') { cls = 'part'; label = '<span class="badge b-warn">আংশিক</span>'; } else if (res === 'failed') { cls = 'fail'; label = '<span class="badge b-bad">ব্যর্থ</span>'; } else if (res === 'skipped') { cls = 'done'; label = '<span class="badge b-mute">বাদ</span>'; } else if (s.time <= now.time) { cls = 'wait'; label = '<span class="badge b-info">অপেক্ষায়</span>'; } else { label = '<span class="badge b-mute">আসছে</span>'; }
+    const pf = (s.platforms || ['facebook']).map((p) => (p === 'facebook' ? `<span class="badge b-fb">FB</span>` : `<span class="badge b-ig">IG</span>`)).join(' ');
+    return `<div class="tl ${cls}"><span class="time">${esc(fmtTime12(s.time))}</span><span class="node"></span><span>${icon(KINDS[s.kind] ? KINDS[s.kind].icon : 'card', 15)} ${esc((KINDS[s.kind] || {}).label || s.kind)} ${pf}</span>${label}</div>`;
+  }).join('');
+}
+
+function checklist() {
+  const accs = Object.values(S.accounts);
+  const g = S.settings || {};
+  const steps = [
+    ['GitHub সংযোগ (ছবি আপলোড ও "এখনই চালান"-এর জন্য)', githubReady(), '#/settings'],
+    ['প্রথম Facebook Page যোগ করা', accs.length > 0, '#/pages'],
+    ['Page-এর Token যাচাই করা', accs.some((a) => (a.facebook || {}).verifiedAt), '#/pages'],
+    ['পোস্টের প্ল্যান বানানো', accs.some((a) => (a.slots || []).length), '#/plan'],
+    ['Gemini key বসানো (ট্রেন্ডিং ও AI ক্যাপশনের জন্য — ঐচ্ছিক)', !!g.geminiKey, '#/settings'],
+    ['পোস্টার অন্তত একবার চলেছে', !!(S.states._runner && S.states._runner.lastRun), '#/guide'],
+  ];
+  const done = steps.filter((s) => s[1]).length;
+  if (done === steps.length) return '';
+  return `<div class="card card-pad" style="margin-bottom:18px"><div class="row between"><div class="section-title">শুরু করার ধাপ</div><span class="badge b-info">${bn(done)}/${bn(steps.length)} সম্পন্ন</span></div>
+    <div class="progress" style="margin:10px 0 12px"><i style="width:${(done / steps.length) * 100}%"></i></div>
+    <div class="stack" style="gap:8px">${steps.map(([t, ok, href]) => `<a href="${href}" class="row" style="text-decoration:none;color:var(--text)"><span class="badge ${ok ? 'b-ok' : 'b-mute'}" style="width:24px;height:24px;justify-content:center;padding:0">${ok ? icon('check', 14) : ''}</span><span class="${ok ? 'muted' : ''}" style="${ok ? 'text-decoration:line-through' : 'font-weight:600'}">${esc(t)}</span></a>`).join('')}</div>
+    <div class="small muted" style="margin-top:10px">প্রতিটি কাজ কীভাবে করবেন — <a href="#/guide">সেটআপ গাইডে</a> ধাপে ধাপে লেখা আছে।</div></div>`;
+}
+
+function logRow(l) {
+  return `<tr><td class="small" style="white-space:nowrap">${esc(fmtDateTime(l.date))}<div class="faint">${esc(ago(l.date))}</div></td><td><b>${esc(l.accountName || l.accountId || '—')}</b></td>
+    <td class="small" style="white-space:nowrap">${esc(l.slotTime || '')} ${esc((KINDS[l.kind] || {}).label || l.kind || '')}</td><td>${statusBadge(l.status)}${l.dryRun && l.status !== 'dry-run' ? '' : ''}</td>
+    <td class="small" style="min-width:260px">${l.caption ? `<div class="muted" style="margin-bottom:3px">“${esc(String(l.caption).split('\n')[0].slice(0, 90))}”</div>` : ''}${esc(l.message || '')}${l.results ? `<div class="faint">${Object.entries(l.results).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ')}</div>` : ''}</td></tr>`;
+}
+
+export function renderOverview(view) {
+  const accs = Object.entries(S.accounts);
+  const active = accs.filter(([, a]) => a.enabled !== false);
+  const igCount = accs.filter(([, a]) => (a.instagram || {}).enabled).length;
+  let planned = 0; let posted = 0; let failed = 0;
+  active.forEach(([id, a]) => {
+    const now = nowIn(a.timezone || 'Asia/Dhaka');
+    const st = S.states[id] && S.states[id].date === now.date ? S.states[id] : { done: {} };
+    (a.slots || []).filter((s) => s.enabled !== false && (!(s.days || []).length || s.days.includes(now.weekday))).forEach((s) => {
+      planned += 1; const r = (st.done || {})[s.id]; if (r === 'ok' || r === 'partial') posted += 1; if (r === 'failed') failed += 1;
+    });
+  });
+  const run = runnerInfo();
+  const stat = (label, num, sub, ic) => `<div class="card stat"><div class="ico">${icon(ic, 22)}</div><div class="label">${label}</div><div class="num">${bn(num)}</div><div class="sub">${sub}</div></div>`;
+  view.innerHTML = `
+    <div class="page-head"><div class="grow"><h2>ওভারভিউ</h2><p>আপনার সব Page-এর আজকের অবস্থা এক নজরে।</p></div><a class="btn primary" href="#/pages">${icon('plus', 18)} Page যোগ করুন</a></div>
+    ${checklist()}
+    ${run.stale && accs.length && S.states._runner ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>পোস্টার অনেকক্ষণ চলেনি।</b> শেষ রান: ${esc(ago(run.last))}। GitHub-এর Actions ট্যাবে গিয়ে "Autoposter" workflow চালু আছে কিনা দেখুন, আর FIREBASE_SERVICE_ACCOUNT secret ঠিক আছে কিনা মিলিয়ে নিন।</div></div>` : ''}
+    <div class="grid g-4" style="margin-bottom:18px">
+      ${stat('সক্রিয় Page', active.length, `মোট ${bn(accs.length)}টা যোগ করা`, 'fb')}
+      ${stat('Instagram সংযুক্ত', igCount, 'Page-এর সাথে লিংক করা', 'ig')}
+      ${stat('আজকের পরিকল্পিত পোস্ট', planned, `এ পর্যন্ত হয়েছে ${bn(posted)}টা`, 'calendar')}
+      ${stat('আজ ব্যর্থ', failed, failed ? 'লগে কারণ দেখুন' : 'সব ঠিক আছে', 'alert')}</div>
+    <div class="grid g-2" style="align-items:start">
+      <div class="stack">${active.length ? active.map(([id, a]) => {
+    const issues = accountIssues(a); const rows = todayRows(id, a); const c = slotCounts(a.slots);
+    return `<div class="card"><div class="card-head"><div class="grow"><h3>${esc(a.name || id)}</h3><div class="small muted">আজকের সময়সূচি · দিনে ${bn(c.total)}টা</div></div><a class="btn sm" href="#/plan/${esc(id)}">প্ল্যান</a></div>
+          <div class="card-pad">${issues.length ? `<div class="notice warn small" style="margin-bottom:10px">${icon('alert', 18)}<div>${issues.map(esc).join(' · ')}</div></div>` : ''}${rows ? `<div class="timeline">${rows}</div>` : '<div class="muted small">আজকের জন্য কোনো পোস্ট ঠিক করা নেই।</div>'}</div></div>`;
+  }).join('') : `<div class="card empty"><div class="big">${icon('fb', 30)}</div><h3>এখনো কোনো সক্রিয় Page নেই</h3><p>উপরের "Page যোগ করুন" বোতাম চেপে শুরু করুন।</p></div>`}</div>
+      <div class="card"><div class="card-head"><h3 class="grow">সাম্প্রতিক পোস্ট</h3><a class="btn sm ghost" href="#/logs">সব দেখুন →</a></div>
+        ${S.logs.length ? `<div class="table-wrap"><table class="t"><tbody>${S.logs.slice(0, 7).map((l) => `<tr><td><b>${esc(l.accountName || '')}</b><div class="small faint">${esc(ago(l.date))}</div></td><td>${statusBadge(l.status)}</td><td class="small muted">${esc(String(l.message || '').slice(0, 70))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty small">এখনো কোনো পোস্টের লগ নেই।</div>'}</div></div>`;
+}
+
+let logFilter = { account: '', status: '' };
+export function renderLogs(view) {
+  const logs = S.logs.filter((l) => (!logFilter.account || l.accountId === logFilter.account) && (!logFilter.status || l.status === logFilter.status));
+  view.innerHTML = `
+    <div class="page-head"><div class="grow"><h2>পোস্ট লগ</h2><p>প্রতিটি পোস্টের ফলাফল — সফল হলো না ব্যর্থ, আর কেন। সর্বশেষ ১৫০টা দেখানো হয়।</p></div>
+      <label class="field"><select id="fAcct"><option value="">সব Page</option>${Object.keys(S.accounts).sort().map((i) => `<option value="${esc(i)}" ${logFilter.account === i ? 'selected' : ''}>${esc(S.accounts[i].name || i)}</option>`).join('')}</select></label>
+      <label class="field"><select id="fStat"><option value="">সব অবস্থা</option>${[['ok', 'সফল'], ['partial', 'আংশিক'], ['failed', 'ব্যর্থ'], ['skipped', 'বাদ'], ['dry-run', 'টেস্ট']].map(([v, l]) => `<option value="${v}" ${logFilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="card">${logs.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>কখন</th><th>Page</th><th>পোস্ট</th><th>অবস্থা</th><th>বিস্তারিত</th></tr></thead><tbody>${logs.map(logRow).join('')}</tbody></table></div>`
+    : `<div class="empty"><div class="big">${icon('list', 30)}</div><h3>কোনো লগ নেই</h3><p>পোস্টার চলার পর এখানে প্রতিটি পোস্টের ফলাফল আসবে।</p></div>`}</div>`;
+  $('#fAcct', view).onchange = (e) => { logFilter.account = e.target.value; renderLogs(view); };
+  $('#fStat', view).onchange = (e) => { logFilter.status = e.target.value; renderLogs(view); };
+}
