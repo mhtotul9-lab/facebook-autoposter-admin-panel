@@ -23,7 +23,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import ai_caption
+import ai_content
 import app
+import drive
 import platforms as P
 import trends
 from content import CONTENT
@@ -33,12 +35,31 @@ HERE = Path(__file__).resolve().parent
 GRACE_MINUTES = 90      # a slot is still posted up to 90 minutes late (GitHub can start a run late)
 MAX_ATTEMPTS = 3        # a post that keeps failing is tried 3 times, then given up for the day
 SITES = ("facebook", "instagram")
-KINDS = ("image", "video", "card", "trend")
+KINDS = ("image", "video", "card", "trend", "ai_image")
+HISTORY_KEEP = 80       # remembered post ideas per page (so the AI never repeats itself)
+DRIVE_USED_KEEP = 3000  # remembered Drive file ids per page
 
 GENERIC_PHOTO = ["এই ছবিটা আপনার কেমন লাগল? 😍 কমেন্টে জানান!", "সবার আগে কী চোখে পড়ল? 👀 আপনার মতামত লিখুন!",
                  "আপনার পছন্দ হলে একটা প্রতিক্রিয়া দিন ❤️ আর কমেন্টে বলুন কেন ভালো লাগল!"]
 GENERIC_VIDEO = ["ভিডিওটা শেষ পর্যন্ত দেখেছেন তো? 🎬 আপনার মতামত কমেন্টে লিখুন!",
                  "ভিডিওটা কেমন লাগল? 😊 কমেন্টে জানান!"]
+GENERIC_PHOTO_EN = ["What do you think of this one? 😍 Tell us in the comments!", "What caught your eye first? 👀 Let us know below!"]
+GENERIC_VIDEO_EN = ["Did you watch it till the end? 🎬 Tell us what you think!", "How did you like this video? 😊 Comment below!"]
+
+_DRIVE = {"client": None, "tried": False}
+
+
+def get_drive():
+    """One Drive client per run (uses the same Firebase service-account key). None if it cannot be created."""
+    if not _DRIVE["tried"]:
+        _DRIVE["tried"] = True
+        raw = os.getenv("FIREBASE_SERVICE_ACCOUNT", "").strip()
+        if raw:
+            try:
+                _DRIVE["client"] = drive.Drive(raw)
+            except Exception as exc:
+                print(f"(Drive client could not start: {type(exc).__name__}: {exc})")
+    return _DRIVE["client"]
 
 
 # --------------------------------------------------------------------------------------
@@ -110,16 +131,70 @@ def due_slots(account: dict, now: datetime, state: dict, force_slot: str | None)
 # building one post
 # --------------------------------------------------------------------------------------
 
+def history(state: dict) -> list[str]:
+    return [str(x) for x in (state.get("history") or [])]
+
+
+def remember_idea(state: dict, topic: str) -> None:
+    if topic:
+        state["history"] = (history(state) + [topic])[-HISTORY_KEEP:]
+
+
+def card_label(account: dict) -> str:
+    """Small badge text on top of an AI card."""
+    custom = str(account.get("cardBadge") or "").strip()
+    if custom:
+        return custom
+    key = str(account.get("category") or "")
+    if ai_content.language_code(account) == "bn":
+        return ai_content.CATEGORIES.get(key, {}).get("bn", "আজকের কথা").split(" / ")[0]
+    return "Today's thought" if key in ("", "other") else key.replace("_", " ").title()
+
+
+def draw_ai_card(account: dict, item: dict, number: int, out: Path) -> Path:
+    if ai_content.language_code(account) == "bn":
+        app.require_bengali_shaping()
+    app.BADGES["custom"] = card_label(account)
+    app.CARD_CTA["custom"] = ai_content.CTA["bn" if ai_content.language_code(account) == "bn" else "en"]
+    return app.make_text_card("custom", {"h": item["h"], "c": item.get("c", ""), "opts": None}, number, out)
+
+
 def card_post(account: dict, account_id: str, state: dict, out_base: Path, tags: str, notice: str = "") -> dict:
-    """A text card. Uses the account's own texts, or the built-in Bengali texts when asked."""
+    """A text card: written by the AI for the page's category (default), or from your own texts, or the old built-in texts."""
     counters = state.setdefault("counters", {})
     number = int(counters.get("card", 0))
     counters["card"] = number + 1
-    app.require_bengali_shaping()
+    brand = str(account.get("brandName") or account.get("name") or account_id)
+    source = str(account.get("cardSource") or "ai")
+    lang = ai_content.language_code(account)
     custom = [c for c in (account.get("customCards") or []) if isinstance(c, dict) and str(c.get("h", "")).strip()]
-    if account.get("cardSource") == "builtin" or not custom:
-        if account.get("cardSource") != "builtin" and not custom:
-            notice = notice or "এই অ্যাকাউন্টে নিজের কার্ড-লেখা নেই, তাই ডিফল্ট লেখা ব্যবহার হয়েছে।"
+    if source == "custom" and not custom:  # chose "my own texts" but wrote none yet -> let the AI write them
+        source = "ai"
+
+    if source == "ai":
+        if not ai_content.can_draw_card(lang):  # e.g. Hindi/Arabic: our card fonts cannot draw it -> a picture without text
+            post = ai_image_post(account, account_id, state, out_base, tags, notice)
+            if post:
+                return post
+            raise RuntimeError("এই ভাষার জন্য কার্ড আঁকা যায় না এবং AI ছবিও এই মুহূর্তে বানানো যায়নি — পরে আবার চেষ্টা হবে।")
+        data = ai_content.card_content(account, brand, history(state))
+        if data:
+            image = draw_ai_card(account, data, number, out_base.with_suffix(".png"))
+            line = ai_content.tag_line(account, data["tags"], tags)
+            return {"kind": "card", "image": image, "video": None, "info": {}, "caption": f"{data['c']}\n\n{line}".strip(),
+                    "how": f"AI কার্ড ({ai_content.category_info(account)['bn']}): {data['topic']}", "headline": " ".join(data["h"].split()),
+                    "notice": notice, "idea": data["topic"]}
+        notice = notice or "AI লেখা পাওয়া যায়নি (Gemini key নেই বা ফ্রি কোটা শেষ) — বিকল্প লেখা ব্যবহার হয়েছে।"
+        if not custom:
+            item = ai_content.fallback_card(account, number)
+            image = draw_ai_card(account, item, number, out_base.with_suffix(".png"))
+            line = ai_content.tag_line(account, [], tags)
+            return {"kind": "card", "image": image, "video": None, "info": {}, "caption": f"{item['c']}\n\n{line}".strip(),
+                    "how": "সাধারণ কার্ড (AI পাওয়া যায়নি)", "headline": " ".join(item["h"].split()), "notice": notice,
+                    "idea": item["topic"]}
+
+    if source == "builtin" or not custom:
+        app.require_bengali_shaping()
         ptype = app.pick(app.TYPES, number, "type")
         item = app.pick(CONTENT[ptype], number // len(app.TYPES), f"item-{ptype}")
     else:
@@ -127,16 +202,77 @@ def card_post(account: dict, account_id: str, state: dict, out_base: Path, tags:
         item = app.pick(custom, number, f"custom-{account_id}")
         opts = [str(o).strip() for o in (item.get("opts") or []) if str(o).strip()]
         item = {"h": str(item["h"]), "c": str(item.get("c") or "").strip(), "opts": opts[:2] if len(opts) >= 2 else None}
-        app.BADGES["custom"] = str(account.get("cardBadge") or "আজকের কথা")
-        app.CARD_CTA["custom"] = "আপনার মতামত কমেন্টে লিখুন"
+        app.require_bengali_shaping()
+        app.BADGES["custom"] = card_label(account)
+        app.CARD_CTA["custom"] = ai_content.CTA["bn" if lang == "bn" else "en"]
     image = app.make_text_card(ptype, item, number, out_base.with_suffix(".png"))
     caption = f"{item['c']}\n\n{tags}".strip() if item.get("c") else tags
     return {"kind": "card", "image": image, "video": None, "info": {}, "caption": caption, "how": "text card",
             "headline": " ".join(item["h"].split()), "notice": notice}
 
 
-def build_post(account_id: str, account: dict, slot: dict, now: datetime, state: dict, settings: dict) -> dict | None:
+def ai_image_post(account: dict, account_id: str, state: dict, out_base: Path, tags: str, notice: str = "") -> dict | None:
+    """A unique AI-designed picture for the page's category (None when the AI services are unavailable)."""
+    brand = str(account.get("brandName") or account.get("name") or account_id)
+    counters = state.setdefault("counters", {})
+    number = int(counters.get("aiimg", 0))
+    counters["aiimg"] = number + 1
+    idea = ai_content.image_idea(account, brand, history(state), number)
+    if not idea:
+        return None
+    seed = int.from_bytes(os.urandom(3), "big")
+    image, service = ai_content.generate_image(idea["prompt"], out_base.with_suffix(".jpg"), seed)
+    if not image:
+        return None
+    line = ai_content.tag_line(account, idea["tags"], tags)
+    return {"kind": "image", "image": image, "video": None, "info": {}, "caption": f"{idea['c']}\n\n{line}".strip(),
+            "how": f"AI ছবি ({service}): {idea['topic']}", "notice": notice, "idea": idea["topic"]}
+
+
+def media_caption(account: dict, brand: str, state: dict, source: Path, preview: Path | None, is_video: bool,
+                  number: int, tags: str, sidecar_text: str = "") -> tuple[str, str]:
+    """Caption order: your own text (.txt / captions.json) -> AI caption + 3-4 hashtags -> standard caption + hashtags."""
+    if sidecar_text.strip():
+        return sidecar_text.strip(), "আপনার দেওয়া ক্যাপশন (.txt)"
+    mine, how = app.queue_caption(source, None, "", tags, {"extra": {"ai_captions": False}}, {}) if source.exists() else ("", "")
+    if how.startswith("your caption"):
+        return mine, "আপনার দেওয়া ক্যাপশন"
+    if account.get("aiCaptions", True) is not False:
+        data = ai_content.media_caption(account, brand, preview, source.stem.replace("_", " ").replace("-", " "), is_video,
+                                        history(state))
+        if data:
+            return f"{data['caption']}\n\n{ai_content.tag_line(account, data['tags'], tags)}", "AI ক্যাপশন + হ্যাশট্যাগ"
+    english = ai_content.language_code(account) != "bn"
+    pool = account.get("defaultCaptions") or (
+        (GENERIC_VIDEO_EN if is_video else GENERIC_PHOTO_EN) if english else (GENERIC_VIDEO if is_video else GENERIC_PHOTO))
+    return f"{app.pick(pool, number, 'mcap')}\n\n{ai_content.tag_line(account, [], tags)}", "সাধারণ ক্যাপশন"
+
+
+def next_drive_file(account: dict, media_state: dict, is_video: bool, out_base: Path):
+    """(post pieces) for the next unused Drive file, or (None, message). Never raises."""
+    folder = drive.folder_id(account.get("driveFolderId") or account.get("driveFolderUrl") or "")
+    if not folder:
+        return None, ""
+    client = get_drive()
+    if client is None:
+        return None, "Drive ব্যবহার করা যায়নি (FIREBASE_SERVICE_ACCOUNT পাওয়া যায়নি)।"
+    try:
+        files = client.list_folder(folder)
+        media, text_file, left = drive.pick_next(files, set(media_state.get("driveUsed") or []), is_video)
+        if not media:
+            return None, "Drive ফোল্ডারে আর নতুন " + ("ভিডিও" if is_video else "ছবি") + " নেই।"
+        suffix = Path(media["name"]).suffix.lower() or (".mp4" if is_video else ".jpg")
+        local = client.download(media["id"], app.OUTPUT_DIR / f"drive-{media['id'][:10]}{suffix}")
+        text = client.read_text(text_file["id"]) if text_file else ""
+        return {"file": local, "id": media["id"], "name": media["name"], "left": left, "text": text}, ""
+    except Exception as exc:
+        return None, f"Drive: {exc}"
+
+
+def build_post(account_id: str, account: dict, slot: dict, now: datetime, state: dict, settings: dict,
+               media_state: dict | None = None) -> dict | None:
     """Returns the post to publish, or None when the slot should be skipped."""
+    media_state = media_state if media_state is not None else {}
     kind = slot.get("kind") if slot.get("kind") in KINDS else "card"
     adir = account_dir(account_id, account)
     brand = str(account.get("brandName") or account.get("name") or account_id)
@@ -147,8 +283,13 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
     number = int(counters.get("post", 0))
     counters["post"] = number + 1
     when_empty = str(account.get("whenEmpty") or "card")
-    ai_on = account.get("aiCaptions", True) is not False
-    extra = {"extra": {"ai_captions": ai_on, "after_publish": account.get("afterPublish") or "move"}}
+    lang = ai_content.language_code(account)
+
+    if kind == "trend" and lang != "bn":  # trending topics come from Bangladesh news in Bengali
+        kind = "card"
+        trend_note = "ট্রেন্ডিং পোস্ট শুধু বাংলা পেজের জন্য — এই পেজে AI কার্ড হয়েছে।"
+    else:
+        trend_note = ""
 
     if kind == "trend":
         found = trends.build_trend(brand)
@@ -164,32 +305,56 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
         return card_post(account, account_id, state, out_base, tags,
                          "কোনো নিরাপদ ট্রেন্ডিং টপিক পাওয়া যায়নি (বা Gemini key নেই) — সাধারণ কার্ড হয়েছে।")
 
+    if kind == "ai_image":
+        post = ai_image_post(account, account_id, state, out_base, tags)
+        if post:
+            return post
+        if when_empty == "skip":
+            return None
+        return card_post(account, account_id, state, out_base, tags,
+                         "AI ছবি বানানো যায়নি (Gemini key/কোটা বা ইন্টারনেট সমস্যা) — কার্ড পোস্ট হয়েছে।")
+
     if kind in ("image", "video"):
         is_video = kind == "video"
+        note = ""
+        # 1) Google Drive folder  2) the GitHub folder (accounts/<id>/images|videos)
+        found, note = next_drive_file(account, media_state, is_video, out_base)
+        if found:
+            source, left = found["file"], found["left"]
+            if is_video:
+                info = app.probe_video(source)
+                caption, how = media_caption(account, brand, state, source, app.video_cover(source, info), True, number, tags,
+                                             found["text"])
+                return {"kind": "video", "image": None, "video": source, "info": info, "how": f"Drive ভিডিও ({found['name']}) — {how}",
+                        "caption": caption, "notice": note, "queue_left": left, "drive_id": found["id"]}
+            photo = app.prepare_photo(source, out_base.with_suffix(".jpg"))
+            caption, how = media_caption(account, brand, state, source, photo, False, number, tags, found["text"])
+            return {"kind": "image", "image": photo, "video": None, "info": {}, "how": f"Drive ছবি ({found['name']}) — {how}",
+                    "caption": caption, "notice": note, "queue_left": left, "drive_id": found["id"]}
+
         files = app.queue_files(adir / ("videos" if is_video else "images"),
                                 app.VIDEO_EXTENSIONS if is_video else app.IMAGE_EXTENSIONS)
         if not files:
             if when_empty == "skip":
                 return None
+            what = "ভিডিও" if is_video else "ছবি"
             return card_post(account, account_id, state, out_base, tags,
-                             f"{'videos' if is_video else 'images'} ফোল্ডার খালি — কার্ড পোস্ট হয়েছে। আরও ফাইল আপলোড করুন!")
+                             (note + " " if note else "") + f"কোনো {what} বাকি নেই — কার্ড পোস্ট হয়েছে। আরও ফাইল দিন!")
         source = files[0]
         left = len(files) - 1
         if is_video:
             info = app.probe_video(source)
-            default = f"{app.pick(account.get('defaultCaptions') or GENERIC_VIDEO, number, 'vcap')}\n\n{tags}"
-            caption, how = app.queue_caption(source, app.video_cover(source, info), default, tags, {"extra": extra["extra"]}, {})
+            caption, how = media_caption(account, brand, state, source, app.video_cover(source, info), True, number, tags)
             return {"kind": "video", "image": None, "video": source, "info": info,
-                    "how": f"ভিডিও ({source.name}) — {how}", "caption": caption, "notice": "",
+                    "how": f"ভিডিও ({source.name}) — {how}", "caption": caption, "notice": note,
                     "queue_source": source, "queue_left": left}
         photo = app.prepare_photo(source, out_base.with_suffix(".jpg"))
-        default = f"{app.pick(account.get('defaultCaptions') or GENERIC_PHOTO, number, 'pcap')}\n\n{tags}"
-        caption, how = app.queue_caption(source, photo, default, tags, {"extra": extra["extra"]}, {})
+        caption, how = media_caption(account, brand, state, source, photo, False, number, tags)
         return {"kind": "image", "image": photo, "video": None, "info": {},
-                "how": f"ছবি ({source.name}) — {how}", "caption": caption, "notice": "",
+                "how": f"ছবি ({source.name}) — {how}", "caption": caption, "notice": note,
                 "queue_source": source, "queue_left": left}
 
-    return card_post(account, account_id, state, out_base, tags)
+    return card_post(account, account_id, state, out_base, tags, trend_note)
 
 
 # --------------------------------------------------------------------------------------
@@ -206,10 +371,8 @@ def apply_account(account_id: str, account: dict, global_settings: dict) -> dict
     app.BRAND_BN = brand
     app.PUBLISHED_DIR = account_dir(account_id, account) / "published"
     os.environ["INSTAGRAM_USER_ID"] = str(ig.get("userId") or "").strip()
-    niche = str(account.get("niche") or "").strip()
     ai_caption.BRAND = brand
-    if niche:
-        ai_caption.NICHE = f"a Facebook page about: {niche}"
+    ai_caption.NICHE = f"a Facebook page about: {ai_content.niche_text(account)}"
     ai_caption.KEY = str(global_settings.get("geminiKey") or os.getenv("CAPTION_AI_KEY", "")).strip()
     trends.BRAND_TAG = f"#{slug(brand)}"
     trends.HISTORY_FILE = account_dir(account_id, account) / "trend_history.json"
@@ -233,7 +396,8 @@ def sites_for(account: dict, slot: dict) -> list[str]:
 
 
 def process_slot(store, account_id: str, account: dict, slot: dict, now: datetime, state: dict, settings: dict,
-                 args, secrets: list[str]) -> None:
+                 args, secrets: list[str], media_state: dict | None = None) -> None:
+    media_state = media_state if media_state is not None else {}
     sid = str(slot.get("id"))
     base_log = {"accountId": account_id, "accountName": account.get("name") or account_id, "slotId": sid,
                 "slotTime": slot.get("time") or "", "kind": slot.get("kind") or "card", "dryRun": bool(args.dry_run)}
@@ -254,7 +418,7 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
 
     try:
         settings_for_app = apply_account(account_id, account, settings)
-        post = build_post(account_id, account, slot, now, state, settings)
+        post = build_post(account_id, account, slot, now, state, settings, media_state)
     except Exception as exc:
         traceback.print_exc()
         state["attempts"][sid] = int(state["attempts"].get(sid, 0)) + 1
@@ -298,6 +462,10 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
     if ok:
         state["done"][sid] = "ok" if not errors else "partial"
         app.finish_queue(post, settings_for_app)
+        remember_idea(state, post.get("idea") or "")
+        if post.get("drive_id"):
+            media_state["driveUsed"] = (list(media_state.get("driveUsed") or []) + [post["drive_id"]])[-DRIVE_USED_KEEP:]
+            store.set_state(f"{account_id}__media", media_state)
         if post.get("trend_topic"):
             trends.remember(post["trend_topic"], now.date())
     else:
@@ -343,7 +511,9 @@ def main() -> int:
             now = datetime.now(tz)
         state = store.get_state(account_id)
         if state.get("date") != now.date().isoformat():  # a new day: forget yesterday's "done" list, keep counters
-            state = {"date": now.date().isoformat(), "done": {}, "attempts": {}, "counters": state.get("counters", {})}
+            state = {"date": now.date().isoformat(), "done": {}, "attempts": {}, "counters": state.get("counters", {}),
+                     "history": state.get("history", [])}
+        media_state = store.get_state(f"{account_id}__media")
         slots = due_slots(account, now, state, args.slot or None)
         if not slots:
             print(f"[{account.get('name') or account_id}] nothing due at {now:%H:%M}")
@@ -352,7 +522,7 @@ def main() -> int:
         secrets = [str(fb.get("token") or ""), str(settings.get("geminiKey") or ""), os.getenv("CAPTION_AI_KEY", "")]
         for slot in slots:
             try:
-                process_slot(store, account_id, account, slot, now, state, settings, args, secrets)
+                process_slot(store, account_id, account, slot, now, state, settings, args, secrets, media_state)
             except Exception as exc:  # one bad slot must never stop the others
                 failed += 1
                 traceback.print_exc()
@@ -362,7 +532,9 @@ def main() -> int:
             if not args.dry_run or args.local:
                 store.set_state(account_id, state)  # saved after EVERY slot: a crash can never cause a double post
 
-    store.set_state("_runner", {"lastRun": now_iso(), "dryRun": bool(args.dry_run)}) if not args.dry_run else None
+    if not args.dry_run:
+        store.set_state("_runner", {"lastRun": now_iso(), "dryRun": False,
+                                    "serviceEmail": drive.service_email(os.getenv("FIREBASE_SERVICE_ACCOUNT", ""))})
     if hasattr(store, "prune_logs"):
         store.prune_logs()
     return 1 if failed else 0

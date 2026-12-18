@@ -11,7 +11,14 @@ export const KINDS = {
   video: { label: 'ভিডিও', icon: 'video' },
   card: { label: 'লেখার কার্ড', icon: 'card' },
   trend: { label: 'ট্রেন্ডিং পোস্ট', icon: 'trend' },
+  ai_image: { label: 'AI ডিজাইন ছবি', icon: 'wand' },
 };
+// Page categories (the poster writes posts for the chosen category) — ids must match ai_content.py
+export const CATEGORIES = [['blog', 'ডেইলি ব্লগ / লাইফস্টাইল'], ['organic_food', 'অর্গানিক ফুড'], ['cosmetics', 'মেয়েদের কসমেটিক্স'], ['shoes', 'জুতা / ফুটওয়্যার'], ['women_fashion', 'মেয়েদের ফ্যাশন'], ['men_fashion', 'ছেলেদের ফ্যাশন'], ['tech', 'টেক / গ্যাজেট'], ['health', 'স্বাস্থ্য ও ফিটনেস'], ['travel', 'ভ্রমণ'], ['education', 'শিক্ষা / ক্যারিয়ার'], ['recipes', 'রান্না / রেসিপি'], ['motivation', 'মোটিভেশন / উক্তি'], ['business', 'বিজনেস / মার্কেটিং'], ['home', 'হোম ডেকোর / ঘর'], ['kids', 'শিশু / প্যারেন্টিং'], ['islamic', 'ইসলামিক'], ['entertainment', 'মজা / বিনোদন'], ['other', 'অন্য (নিচে নিজে লিখব)']];
+// Post languages. cardOk = a text-on-picture card can be drawn in it (others get an AI picture without text)
+export const LANGUAGES = [['bn', 'বাংলা', true], ['en', 'English (ইংরেজি)', true], ['hi', 'हिन्दी (হিন্দি)', false], ['ur', 'اردو (উর্দু)', false], ['ar', 'العربية (আরবি)', false], ['es', 'Español (স্প্যানিশ)', true], ['fr', 'Français (ফরাসি)', true], ['pt', 'Português (পর্তুগিজ)', true], ['id', 'Indonesia (ইন্দোনেশিয়ান)', true], ['ms', 'Melayu (মালয়)', true], ['tr', 'Türkçe (তুর্কি)', true], ['de', 'Deutsch (জার্মান)', true], ['ta', 'தமிழ் (তামিল)', false], ['ne', 'नेपाली (নেপালি)', false]];
+export const catLabel = (id) => (CATEGORIES.find((c) => c[0] === id) || [0, ''])[1];
+export const langLabel = (id) => (LANGUAGES.find((l) => l[0] === id) || [0, id || 'বাংলা'])[1];
 export const DAYS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'];
 export const TIMEZONES = [['Asia/Dhaka', 'বাংলাদেশ (Asia/Dhaka)'], ['Asia/Kolkata', 'ভারত (Asia/Kolkata)'], ['Asia/Dubai', 'দুবাই'], ['Asia/Riyadh', 'সৌদি আরব'], ['Asia/Kuala_Lumpur', 'মালয়েশিয়া'], ['Europe/London', 'লন্ডন'], ['America/New_York', 'নিউ ইয়র্ক']];
 
@@ -59,6 +66,7 @@ export const saveSettings = (data) => db.collection('settings').doc('global').se
 export async function removeAccount(id) {
   await db.collection('accounts').doc(id).delete();
   await db.collection('state').doc(id).delete();
+  try { await db.collection('state').doc(`${id}__media`).delete(); } catch (_) { /* optional */ }
 }
 
 // ---- helpers ---------------------------------------------------------------------------
@@ -167,7 +175,7 @@ export function icon(name, size = 20) {
 
 // ---- account helpers -------------------------------------------------------------------
 export function slotCounts(slots) {
-  const c = { image: 0, video: 0, card: 0, trend: 0, total: 0 };
+  const c = { image: 0, video: 0, card: 0, trend: 0, ai_image: 0, total: 0 };
   (slots || []).filter((s) => s.enabled !== false).forEach((s) => { if (c[s.kind] !== undefined) c[s.kind] += 1; c.total += 1; });
   return c;
 }

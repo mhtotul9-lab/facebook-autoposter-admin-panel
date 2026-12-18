@@ -1,0 +1,423 @@
+# -*- coding: utf-8 -*-
+"""Category- and language-aware AI content for every page.
+
+  * card_content()   - headline + caption + hashtags for a text card, written for the page's category
+  * media_caption()  - caption + 3-4 hashtags written from YOUR picture / video (cover frame)
+  * image_idea()     - a unique picture idea (prompt + caption + hashtags) for an AI-designed picture
+  * generate_image() - makes the picture: Gemini image model -> Pollinations (free, no key) -> None
+  * tag_line()       - combines AI hashtags with your fixed hashtags (hashtagMode auto / fixed / both)
+
+Everything here is best effort: any failure returns None and the runner falls back to something simpler,
+so a post is never lost because an AI service was down or out of free quota.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import random
+import re
+import urllib.parse
+from datetime import date
+from pathlib import Path
+
+import requests
+from PIL import Image, ImageOps
+
+import ai_caption
+
+# --------------------------------------------------------------------------------------
+# categories & languages (the dashboard shows the same ids)
+# --------------------------------------------------------------------------------------
+
+CATEGORIES = {
+    "blog": {"bn": "ডেইলি ব্লগ / লাইফস্টাইল", "desc": "a daily blog / lifestyle page: relatable everyday thoughts, small stories, useful life tips",
+             "styles": ["cozy lifestyle photography, warm natural light", "flat-lay editorial photo with a notebook and coffee",
+                        "soft watercolor illustration of everyday life", "bright minimal modern illustration"],
+             "tags": ["#dailyblog", "#lifestyle", "#dailylife", "#inspiration"]},
+    "organic_food": {"bn": "অর্গানিক ফুড", "desc": "an organic / natural food page: fresh farm produce, healthy eating, honey, nuts, oils, seasonal food",
+                     "styles": ["fresh farm produce macro photography, rustic wooden table", "overhead food photography on linen, natural daylight",
+                                "clean market-stall photography, vibrant colours", "hand-drawn botanical illustration style"],
+                     "tags": ["#organicfood", "#healthyeating", "#freshfood", "#naturalliving"]},
+    "cosmetics": {"bn": "মেয়েদের কসমেটিক্স", "desc": "a women's cosmetics and skincare page: makeup looks, skincare routine tips, beauty advice (no medical claims)",
+                  "styles": ["luxury beauty product photography on marble, soft pastel light", "glossy makeup flat-lay with petals and soft shadows",
+                             "elegant minimal skincare still life, pink and gold tones", "dreamy beauty editorial illustration"],
+                  "tags": ["#makeup", "#skincare", "#beautytips", "#cosmetics"]},
+    "shoes": {"bn": "জুতা / ফুটওয়্যার", "desc": "a shoes and footwear page: style, comfort, care tips, matching outfits",
+              "styles": ["premium sneaker product photography, dramatic studio light", "street-style footwear photo on city pavement",
+                         "clean catalogue shoe photography on a pastel background", "bold pop-art footwear illustration"],
+              "tags": ["#shoes", "#footwear", "#shoelover", "#fashionstyle"]},
+    "women_fashion": {"bn": "মেয়েদের ফ্যাশন", "desc": "a women's fashion page: outfits, colours, styling ideas, festivals",
+                      "styles": ["high-fashion editorial photograph, soft daylight", "colourful flat-lay of a styled outfit",
+                                 "elegant fashion illustration with watercolour texture", "street-style lookbook photograph"],
+                      "tags": ["#fashion", "#ootd", "#womenfashion", "#style"]},
+    "men_fashion": {"bn": "ছেলেদের ফ্যাশন", "desc": "a men's fashion and grooming page: outfits, accessories, grooming tips",
+                    "styles": ["moody menswear editorial photograph", "minimal flat-lay of menswear and accessories",
+                               "urban street-style photograph", "sleek graphic illustration"],
+                    "tags": ["#menswear", "#mensfashion", "#grooming", "#style"]},
+    "tech": {"bn": "টেক / গ্যাজেট", "desc": "a technology and gadgets page: tips, apps, phone and computer know-how, AI news explained simply",
+             "styles": ["futuristic neon-lit technology render", "clean desk-setup photography with gadgets", "isometric 3D illustration of technology",
+                        "minimal gradient tech poster art"],
+             "tags": ["#technology", "#gadgets", "#techtips", "#innovation"]},
+    "health": {"bn": "স্বাস্থ্য ও ফিটনেস", "desc": "a health and fitness page: healthy habits, exercise, sleep, hydration (general wellness only, no medical claims or cures)",
+               "styles": ["bright outdoor fitness photography", "fresh smoothie and healthy ingredients photography",
+                          "calm wellness illustration with soft gradients", "energetic sports photography"],
+               "tags": ["#health", "#fitness", "#wellness", "#healthyhabits"]},
+    "travel": {"bn": "ভ্রমণ", "desc": "a travel page: beautiful destinations, travel tips, local culture",
+               "styles": ["breathtaking landscape photography at golden hour", "aerial drone-style travel photograph",
+                          "vintage travel poster illustration", "cinematic street photography of a local market"],
+               "tags": ["#travel", "#wanderlust", "#explore", "#traveltips"]},
+    "education": {"bn": "শিক্ষা / ক্যারিয়ার", "desc": "an education and career page: study tips, learning, skills, exam and job advice",
+                  "styles": ["bright study-desk photography", "colourful flat illustration of learning", "clean infographic-style poster art",
+                             "warm classroom photography"],
+                  "tags": ["#education", "#learning", "#studytips", "#career"]},
+    "recipes": {"bn": "রান্না / রেসিপি", "desc": "a cooking and recipe page: simple recipes, kitchen tips, traditional dishes",
+                "styles": ["mouth-watering overhead food photography", "steaming home-cooked dish close-up, warm light",
+                           "rustic kitchen scene photography", "illustrated recipe card style art"],
+                "tags": ["#recipe", "#cooking", "#homemade", "#foodlover"]},
+    "motivation": {"bn": "মোটিভেশন / উক্তি", "desc": "a motivation and quotes page: positive thinking, discipline, success mindset",
+                   "styles": ["majestic sunrise over mountains, cinematic", "silhouette of a person on a peak, dramatic sky",
+                              "minimal abstract gradient art", "inspiring cityscape at dawn"],
+                   "tags": ["#motivation", "#mindset", "#success", "#inspiration"]},
+    "business": {"bn": "বিজনেস / মার্কেটিং", "desc": "a business and marketing page: small-business tips, entrepreneurship, sales and branding advice",
+                 "styles": ["modern workspace photography", "clean vector illustration of growth and teamwork",
+                            "minimal flat-lay of business tools", "bold gradient poster art"],
+                 "tags": ["#business", "#entrepreneur", "#marketing", "#smallbusiness"]},
+    "home": {"bn": "হোম ডেকোর / ঘর", "desc": "a home decor and household page: decorating ideas, organising, cleaning hacks, gardening",
+             "styles": ["bright interior design photography", "cozy living room corner, warm light", "indoor plants and natural textures photography",
+                        "soft illustrated home scene"],
+             "tags": ["#homedecor", "#interior", "#homeideas", "#cozyhome"]},
+    "kids": {"bn": "শিশু / প্যারেন্টিং", "desc": "a kids and parenting page: child-friendly activities, parenting tips, kids fashion and learning",
+             "styles": ["bright cheerful kids illustration", "soft pastel nursery photography", "playful 3D cartoon scene",
+                        "colourful paper-craft art"],
+             "tags": ["#kids", "#parenting", "#family", "#childhood"]},
+    "islamic": {"bn": "ইসলামিক", "desc": "an Islamic page: gentle reminders, duas, good manners, seasonal occasions (respectful, no controversial rulings)",
+                "styles": ["serene mosque at sunset photography", "elegant calligraphy-free geometric Islamic pattern art",
+                           "peaceful night sky with crescent moon", "soft watercolour landscape"],
+                "tags": ["#islamic", "#reminder", "#faith", "#peace"]},
+    "entertainment": {"bn": "মজা / বিনোদন", "desc": "a fun and entertainment page: light humour, relatable jokes, trivia, polls",
+                      "styles": ["vibrant 3D cartoon scene", "colourful pop-art illustration", "playful sticker-style art",
+                                 "bright comic-style artwork"],
+                      "tags": ["#funny", "#fun", "#relatable", "#entertainment"]},
+    "other": {"bn": "অন্য (নিজে লিখব)", "desc": "a page whose topic is described by the admin (see the page description)",
+              "styles": ["professional high-quality photography", "clean modern illustration", "bold minimal poster art",
+                         "soft cinematic scene"],
+              "tags": ["#trending", "#daily", "#popular", "#new"]},
+}
+
+# code -> (name for the AI, can a text card be drawn in it with our fonts?)
+LANGUAGES = {
+    "bn": ("Bengali (Bangla)", True), "en": ("English", True), "hi": ("Hindi", False), "ur": ("Urdu", False),
+    "ar": ("Arabic", False), "es": ("Spanish", True), "fr": ("French", True), "pt": ("Portuguese", True),
+    "id": ("Indonesian", True), "ms": ("Malay", True), "tr": ("Turkish", True), "de": ("German", True),
+    "ta": ("Tamil", False), "ne": ("Nepali", False),
+}
+
+CARD_BADGE_EN = {"default": "Today's thought"}
+CTA = {"bn": "আপনার মতামত কমেন্টে লিখুন", "en": "Tell us what you think in the comments"}
+
+# used only when the AI is unavailable: simple, safe, generic lines (never claims, prices or offers)
+FALLBACK_LINES = {
+    "bn": [("আজকের দিনটা হোক সুন্দর\nছোট ছোট আনন্দে ভরা", "নতুন একটা দিন, নতুন সুযোগ ✨\nআজ আপনার দিনটা কেমন কাটছে? কমেন্টে জানান!"),
+           ("ভালো কিছু শুরু করার\nসেরা সময় এখনই", "দেরি না করে আজই ছোট্ট একটা পদক্ষেপ নিন 🌱\nআপনি আজ কী শুরু করছেন?"),
+           ("নিজের জন্য একটু\nসময় বের করুন", "ব্যস্ততার মাঝেও নিজেকে ভালো রাখা জরুরি 💛\nআপনি কীভাবে নিজেকে সময় দেন?"),
+           ("ছোট অভ্যাস\nবড় পরিবর্তন আনে", "প্রতিদিনের একটা ভালো অভ্যাস জীবন বদলে দিতে পারে 🌟\nআপনার প্রিয় অভ্যাস কোনটা?"),
+           ("হাসিই সবচেয়ে সুন্দর\nপোশাক", "আজ কাউকে একটা হাসি উপহার দিন 😊\nআপনার দিনের সেরা মুহূর্ত কোনটা?"),
+           ("স্বপ্ন দেখুন\nআর এগিয়ে চলুন", "প্রতিটা বড় অর্জন শুরু হয় একটা ছোট ইচ্ছা থেকে 🚀\nআপনার স্বপ্ন কী?")],
+    "en": [("Make today\na good one", "A fresh day and a fresh chance ✨\nWhat is the best part of your day so far? Tell us below!"),
+           ("The best time to start\nis right now", "Take one small step today 🌱\nWhat are you starting this week?"),
+           ("Take a little time\nfor yourself", "Looking after yourself is never wasted time 💛\nHow do you recharge?"),
+           ("Small habits\nbig changes", "One good habit a day can change a lot 🌟\nWhat is your favourite daily habit?"),
+           ("A smile is the best\nthing you can wear", "Share one smile with someone today 😊\nWhat made you smile recently?"),
+           ("Dream big\nkeep moving", "Every big achievement starts with a small wish 🚀\nWhat is your dream?")],
+}
+
+
+def category_info(account: dict) -> dict:
+    return CATEGORIES.get(str(account.get("category") or "").strip(), CATEGORIES["other"])
+
+
+def language_code(account: dict) -> str:
+    return str(account.get("language") or "bn").strip() or "bn"
+
+
+def language_name(code: str) -> str:
+    return LANGUAGES.get(code, (code, False))[0]  # an unknown code is passed to the AI as written (e.g. "Thai")
+
+
+def can_draw_card(code: str) -> bool:
+    return LANGUAGES.get(code, (code, False))[1]
+
+
+def niche_text(account: dict) -> str:
+    info = category_info(account)
+    extra = str(account.get("niche") or "").strip()
+    return info["desc"] + (f". Page description from the admin: {extra}" if extra else "")
+
+
+# --------------------------------------------------------------------------------------
+# hashtags
+# --------------------------------------------------------------------------------------
+
+_PUNCT = set("#.,;:!?\"'()[]{}<>/\\|*&^%$@~`+=-_“”‘’।॥…")
+
+
+def clean_tags(tags, limit: int = 4) -> list[str]:
+    if isinstance(tags, str):
+        tags = re.split(r"[\s,]+", tags)
+    out: list[str] = []
+    for raw in tags or []:
+        body = "".join(ch for ch in str(raw) if not ch.isspace() and ch not in _PUNCT)
+        if 2 <= len(body) <= 30 and f"#{body}".lower() not in [t.lower() for t in out]:
+            out.append(f"#{body}")
+        if len(out) >= limit:
+            break
+    return out
+
+
+def tag_line(account: dict, ai_tags, brand_tag: str = "") -> str:
+    """hashtagMode: auto = only the AI's 3-4 tags, fixed = only yours, both = AI tags + yours."""
+    mode = str(account.get("hashtagMode") or "auto")
+    fixed = clean_tags(str(account.get("hashtags") or ""), limit=8)
+    fixed_text = " ".join(fixed) if fixed else ""
+    ai = clean_tags(ai_tags, 4)
+    if mode == "fixed" and fixed_text:
+        return fixed_text
+    if mode == "both":
+        return " ".join(dict.fromkeys(ai + fixed)) or brand_tag
+    return " ".join(ai) or fixed_text or " ".join(category_info(account)["tags"][:4]) or brand_tag
+
+
+# --------------------------------------------------------------------------------------
+# Gemini (text / vision)
+# --------------------------------------------------------------------------------------
+
+def _gemini_json(prompt: str, image: Path | None = None) -> dict | None:
+    if not ai_caption.KEY:
+        return None
+    parts: list = [{"text": prompt}]
+    if image is not None and image.exists():
+        with Image.open(image) as opened:
+            img = ImageOps.exif_transpose(opened).convert("RGB")
+        img.thumbnail((1024, 1024))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode("ascii")}})
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{ai_caption.MODEL}:generateContent"
+    headers = {"x-goog-api-key": ai_caption.KEY, "Content-Type": "application/json"}
+    config = {"temperature": 1.0, "maxOutputTokens": 1200, "responseMimeType": "application/json"}
+    body = {"contents": [{"parts": parts}], "generationConfig": dict(config)}
+    body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+    response = requests.post(url, headers=headers, json=body, timeout=90)
+    if response.status_code == 400:
+        body["generationConfig"] = config
+        response = requests.post(url, headers=headers, json=body, timeout=90)
+    response.raise_for_status()
+    text = "".join(p.get("text", "") for p in response.json()["candidates"][0]["content"]["parts"]).strip()
+    text = re.sub(r"^```(?:json)?|```$", "", text).strip()
+    data = json.loads(text)
+    return data if isinstance(data, dict) else None
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\W+", "", str(text).lower())
+
+
+def is_repeat(topic: str, history: list[str]) -> bool:
+    key = _norm(topic)
+    return bool(key) and any(_norm(h) == key for h in history)
+
+
+def _avoid(history: list[str]) -> str:
+    return "; ".join(history[-40:]) or "none yet"
+
+
+_COMMON_RULES = (
+    "Rules: never invent prices, discounts, offers, phone numbers, statistics, medical cures or guarantees. "
+    "No politics, religion arguments, or anything offensive. Sound like a real, friendly page admin, not a robot. "
+    "Hashtags: give 4 popular, currently widely-used hashtags that really fit THIS post (mix of broad and specific), "
+    "written in the post's language or in English if that is how people search for it; no spaces inside a tag."
+)
+
+
+def card_content(account: dict, brand: str, history: list[str]) -> dict | None:
+    """{'topic','h','c','tags'} - headline for the card, caption, hashtags. None if the AI is unavailable."""
+    lang_code = language_code(account)
+    lang = language_name(lang_code)
+    prompt = (
+        f"You write Facebook posts for the page '{brand}', {niche_text(account)}.\n"
+        f"Write ONE brand-new, original post in {lang}. Today is {date.today():%A, %d %B %Y}. "
+        "It must be about something specific and interesting for this kind of page (a tip, a thought, a question, "
+        "a mini-story, a 'did you know', a poll) - not a generic greeting.\n"
+        f"Topics already used (do NOT repeat or paraphrase any): {_avoid(history)}\n"
+        'Return ONLY JSON: {"topic": "2-6 English words naming the idea", '
+        f'"h": "big text printed on a picture card, in {lang}, max 70 characters, up to 3 lines separated by \\n, '
+        'no emoji, no hashtags", '
+        f'"c": "the Facebook caption in {lang}, 2 to 4 short lines, 1 to 3 emoji, ends with a question or friendly call to comment", '
+        '"tags": ["#tag1", "#tag2", "#tag3", "#tag4"]}\n' + _COMMON_RULES
+    )
+    for _ in range(2):
+        try:
+            data = _gemini_json(prompt)
+        except Exception as exc:
+            print(f"AI card text failed ({type(exc).__name__})")
+            return None
+        if not data:
+            return None
+        topic = " ".join(str(data.get("topic") or data.get("h") or "").split())[:80]
+        h = ai_caption._clean_card_text(str(data.get("h", "")))
+        c = str(data.get("c", "")).strip()
+        if not (3 <= len(h) <= 160 and 15 <= len(c) <= 900):
+            print("AI card text rejected (length).")
+            continue
+        if is_repeat(topic, history):
+            prompt += f"\nIMPORTANT: '{topic}' was already used. Pick a completely different idea."
+            continue
+        return {"topic": topic or h, "h": h, "c": c, "tags": clean_tags(data.get("tags"))}
+    return None
+
+
+def media_caption(account: dict, brand: str, preview: Path | None, hint: str, is_video: bool, history: list[str]) -> dict | None:
+    """Caption + 3-4 hashtags written from the picture (or the video's cover frame). None if unavailable."""
+    if preview is None:
+        return None
+    lang = language_name(language_code(account))
+    prompt = (
+        f"You write Facebook captions for the page '{brand}', {niche_text(account)}.\n"
+        f"Look at this {'video cover frame (it is a frame of a video)' if is_video else 'picture'} and write a caption in {lang}: "
+        "2 to 4 short lines, at most 400 characters, 1 to 3 fitting emoji, ending with a simple question that invites a comment. "
+        "Describe only what you can really see (and what the file name suggests: "
+        f"'{hint}'); relate it naturally to the page's category. Do not invent details.\n"
+        'Return ONLY JSON: {"caption": "...", "tags": ["#tag1", "#tag2", "#tag3", "#tag4"]}\n' + _COMMON_RULES
+    )
+    try:
+        data = _gemini_json(prompt, preview)
+    except Exception as exc:
+        print(f"AI media caption failed ({type(exc).__name__})")
+        return None
+    if not data:
+        return None
+    caption = str(data.get("caption", "")).strip()
+    if not 15 <= len(caption) <= 900:
+        return None
+    return {"caption": caption, "tags": clean_tags(data.get("tags"))}
+
+
+def image_idea(account: dict, brand: str, history: list[str], number: int) -> dict | None:
+    """{'topic','prompt','c','tags'} for a unique AI picture."""
+    info = category_info(account)
+    lang = language_name(language_code(account))
+    style = info["styles"][number % len(info["styles"])]
+    prompt = (
+        f"You plan one social-media picture + caption for the page '{brand}', {niche_text(account)}.\n"
+        f"Today is {date.today():%A, %d %B %Y}. Visual style to use: {style}.\n"
+        f"Ideas already used (do NOT repeat or paraphrase): {_avoid(history)}\n"
+        'Return ONLY JSON: {"topic": "2-6 English words", '
+        '"prompt": "a detailed ENGLISH image-generation prompt: one clear subject, composition, lighting, colour palette, mood; '
+        'portrait 4:5; professional, scroll-stopping, original; absolutely NO text, letters, logos or watermarks in the image; '
+        'no real people or famous characters", '
+        f'"c": "the Facebook caption in {lang}, 2 to 4 short lines, 1 to 3 emoji, ends with a question", '
+        '"tags": ["#tag1", "#tag2", "#tag3", "#tag4"]}\n' + _COMMON_RULES
+    )
+    for _ in range(2):
+        try:
+            data = _gemini_json(prompt)
+        except Exception as exc:
+            print(f"AI image idea failed ({type(exc).__name__})")
+            return None
+        if not data:
+            return None
+        topic = " ".join(str(data.get("topic", "")).split())[:80]
+        img_prompt = str(data.get("prompt", "")).strip()
+        caption = str(data.get("c", "")).strip()
+        if len(img_prompt) < 20 or not 15 <= len(caption) <= 900:
+            continue
+        if is_repeat(topic, history):
+            prompt += f"\nIMPORTANT: '{topic}' was already used. Pick a completely different idea."
+            continue
+        return {"topic": topic or img_prompt[:40], "prompt": img_prompt, "c": caption, "tags": clean_tags(data.get("tags")),
+                "style": style}
+    return None
+
+
+# --------------------------------------------------------------------------------------
+# picture makers
+# --------------------------------------------------------------------------------------
+
+def _save_jpeg(raw: bytes, out: Path) -> Path | None:
+    try:
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+    except Exception:
+        return None
+    if min(img.size) < 400:
+        return None
+    img = ImageOps.fit(img, (1080, 1350)) if abs(img.width / img.height - 0.8) > 0.12 else img
+    img.thumbnail((1600, 1600))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, "JPEG", quality=92, optimize=True)
+    return out
+
+
+def _gemini_image(prompt: str, out: Path) -> Path | None:
+    if not ai_caption.KEY:
+        return None
+    models = []
+    for name in (os.getenv("GEMINI_IMAGE_MODEL", "").strip(), "gemini-2.5-flash-image", "gemini-3.1-flash-lite-image"):
+        if name and name not in models:
+            models.append(name)
+    for model in models:
+        try:
+            response = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": ai_caption.KEY, "Content-Type": "application/json"},
+                json={"contents": [{"parts": [{"text": prompt}]}],
+                      "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": "4:5"}}},
+                timeout=150)
+            response.raise_for_status()
+            for part in response.json()["candidates"][0]["content"]["parts"]:
+                data = part.get("inlineData") or part.get("inline_data")
+                if data and data.get("data"):
+                    saved = _save_jpeg(base64.b64decode(data["data"]), out)
+                    if saved:
+                        return saved
+            print(f"Gemini image ({model}): no picture in the answer.")
+        except Exception as exc:
+            print(f"Gemini image ({model}) failed: {type(exc).__name__}")
+    return None
+
+
+def _pollinations(prompt: str, out: Path, seed: int) -> Path | None:
+    url = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt[:900])
+    for model in ("flux", ""):
+        try:
+            params = {"width": 1080, "height": 1350, "seed": seed, "nologo": "true"}
+            if model:
+                params["model"] = model
+            response = requests.get(url, params=params, timeout=150)
+            response.raise_for_status()
+            saved = _save_jpeg(response.content, out)
+            if saved:
+                return saved
+        except Exception as exc:
+            print(f"Pollinations ({model or 'default'}) failed: {type(exc).__name__}")
+    return None
+
+
+def generate_image(prompt: str, out: Path, seed: int) -> tuple[Path | None, str]:
+    """Returns (file or None, name of the service that made it)."""
+    full = prompt.strip() + " High quality, sharp details, balanced composition, no text, no watermark, no logo."
+    made = _gemini_image(full, out)
+    if made:
+        return made, "Gemini"
+    made = _pollinations(full, out, seed)
+    if made:
+        return made, "Pollinations"
+    return None, ""
+
+
+def fallback_card(account: dict, number: int) -> dict:
+    code = "bn" if language_code(account) == "bn" else "en"
+    lines = FALLBACK_LINES[code]
+    h, c = lines[random.Random(f"fb-{number}").randrange(len(lines))]
+    return {"topic": h.replace("\n", " "), "h": h, "c": c, "tags": []}

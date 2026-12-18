@@ -1,3 +1,4 @@
+// Firebase web config (these values are not secret - real security comes from the Firestore rules).
 export const firebaseConfig = {
   apiKey: "AIzaSyBINNKmEMoKzuQMJFub6Dnek_BBMa4ofKM",
   authDomain: "post-for-admin-panel.firebaseapp.com",

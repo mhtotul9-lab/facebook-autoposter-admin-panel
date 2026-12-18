@@ -1,5 +1,5 @@
 // Facebook Pages + Instagram pages, and the "add / edit account" window.
-import { $, $$, esc, bn, S, icon, openModal, closeModal, toast, saveAccount, removeAccount, slugify, TIMEZONES, slotCounts, accountIssues, confirmBox, copyText } from './core.js';
+import { $, $$, esc, bn, S, icon, openModal, closeModal, toast, saveAccount, removeAccount, slugify, TIMEZONES, CATEGORIES, LANGUAGES, catLabel, langLabel, slotCounts, accountIssues, confirmBox, copyText } from './core.js';
 
 const GRAPH = 'https://graph.facebook.com/v26.0';
 
@@ -43,7 +43,9 @@ function accountCard(id, a) {
       <span class="badge ${igOk ? 'b-ok' : 'b-mute'}">${icon('ig', 14)} Instagram ${igOk ? esc(ig.username ? '@' + ig.username : 'সংযুক্ত') : 'বন্ধ'}</span>
     </div>
     <dl class="kv">
-      <dt>দিনে পোস্ট</dt><dd><b>${bn(c.total)}টা</b> <span class="muted small">(ছবি ${bn(c.image)} · ভিডিও ${bn(c.video)} · কার্ড ${bn(c.card)} · ট্রেন্ড ${bn(c.trend)})</span></dd>
+      <dt>দিনে পোস্ট</dt><dd><b>${bn(c.total)}টা</b> <span class="muted small">(ছবি ${bn(c.image)} · ভিডিও ${bn(c.video)} · কার্ড ${bn(c.card)} · AI ছবি ${bn(c.ai_image)} · ট্রেন্ড ${bn(c.trend)})</span></dd>
+      <dt>ক্যাটেগরি · ভাষা</dt><dd><b>${esc(a.category ? catLabel(a.category) : 'বাছাই হয়নি')}</b> · ${esc(langLabel(a.language || 'bn'))}</dd>
+      <dt>মিডিয়ার উৎস</dt><dd>${a.driveFolderUrl ? '<span class="badge b-ok">Google Drive</span> ' : ''}<span class="muted small">GitHub ফোল্ডার${a.driveFolderUrl ? ' (বিকল্প)' : ''}</span></dd>
       <dt>সময় অঞ্চল</dt><dd>${esc(a.timezone || 'Asia/Dhaka')}</dd>
       <dt>মিডিয়া ফোল্ডার</dt><dd class="mono">accounts/${esc(id)}/</dd>
     </dl>
@@ -121,7 +123,8 @@ export function openAccountModal(id, startStep = 1) {
   const isNew = !id;
   const src = isNew ? {} : S.accounts[id];
   const draft = {
-    id: id || '', name: src.name || '', brandName: src.brandName || '', niche: src.niche || '', timezone: src.timezone || 'Asia/Dhaka',
+    id: id || '', name: src.name || '', brandName: src.brandName || '', niche: src.niche || '', category: src.category || '',
+    language: (LANGUAGES.some((l) => l[0] === (src.language || 'bn')) ? (src.language || 'bn') : '_other'), languageOther: LANGUAGES.some((l) => l[0] === (src.language || 'bn')) ? '' : (src.language || ''), timezone: src.timezone || 'Asia/Dhaka',
     pageId: (src.facebook || {}).pageId || '', token: '', hadToken: !!(src.facebook || {}).token,
     pageName: (src.facebook || {}).pageName || '', verifiedAt: (src.facebook || {}).verifiedAt || null,
     igEnabled: !!(src.instagram || {}).enabled, igUserId: (src.instagram || {}).userId || '', igUsername: (src.instagram || {}).username || '',
@@ -140,7 +143,10 @@ export function openAccountModal(id, startStep = 1) {
         <label class="field full">Page-এর নাম (শুধু আপনার চেনার জন্য)<input type="text" data-f="name" value="${esc(draft.name)}" placeholder="যেমন: Jolrasi Main Page"></label>
         <label class="field">ব্র্যান্ড নাম <span class="hint">ছবির কার্ডে ও AI লেখায় ব্যবহার হবে</span><input type="text" data-f="brandName" value="${esc(draft.brandName)}" placeholder="যেমন: Jolrasi"></label>
         <label class="field">আইডি (ইংরেজি, ছোট হাতের) <span class="hint">ফোল্ডারের নাম হবে — পরে বদলানো যাবে না</span><input type="text" data-f="id" value="${esc(draft.id)}" ${isNew ? '' : 'disabled'} placeholder="যেমন: jolrasi"></label>
-        <label class="field full">পেজটা কী নিয়ে? <span class="hint">AI ক্যাপশন ও ট্রেন্ডিং পোস্ট লেখার সময় এটা দেখে লেখে। (ঐচ্ছিক)</span><input type="text" data-f="niche" value="${esc(draft.niche)}" placeholder="যেমন: মেয়েদের থ্রি-পিস ও ফ্যাশন, বাংলাদেশ"></label>
+        <label class="field full">পেজের ক্যাটেগরি <span class="hint">এই ক্যাটেগরির ওপর ভিত্তি করেই AI এই Page-এর পোস্ট, ছবি ও হ্যাশট্যাগ বানাবে</span><select data-f="category"><option value="">— বাছাই করুন —</option>${CATEGORIES.map(([v, l]) => `<option value="${v}" ${draft.category === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field">পোস্টের ভাষা<select data-f="language">${LANGUAGES.map(([v, l]) => `<option value="${v}" ${draft.language === v ? 'selected' : ''}>${l}</option>`).join('')}<option value="_other" ${draft.language === '_other' ? 'selected' : ''}>অন্য ভাষা (নিচে লিখুন)</option></select></label>
+        <label class="field">অন্য ভাষার নাম <span class="hint">শুধু "অন্য ভাষা" বাছলে — ইংরেজিতে, যেমন Thai</span><input type="text" data-f="languageOther" value="${esc(draft.languageOther)}" placeholder="Thai"></label>
+        <label class="field full">পেজটা কী নিয়ে? <span class="hint">আরও নির্দিষ্ট করে বলুন (ঐচ্ছিক) — AI এটা দেখে আরও মানানসই লেখে। ক্যাটেগরি "অন্য" হলে এটা অবশ্যই লিখুন।</span><input type="text" data-f="niche" value="${esc(draft.niche)}" placeholder="যেমন: মেয়েদের থ্রি-পিস ও ফ্যাশন, বাংলাদেশ"></label>
         <label class="field full">সময় অঞ্চল<select data-f="timezone">${TIMEZONES.map(([v, l]) => `<option value="${v}" ${draft.timezone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
     } else if (step === 2) {
       content = `<div class="form-grid">
@@ -208,12 +214,13 @@ export function openAccountModal(id, startStep = 1) {
       if (!newId) { toast('আইডি দিন (ইংরেজি অক্ষর/সংখ্যা)', 'bad'); step = 1; render(root); return; }
       if (isNew && S.accounts[newId]) { toast('এই আইডি আগে থেকেই আছে, অন্যটা দিন', 'bad'); step = 1; render(root); return; }
       const data = {
-        name: draft.name, brandName: draft.brandName || draft.name, niche: draft.niche, timezone: draft.timezone, enabled: isNew ? true : S.accounts[id].enabled !== false,
+        name: draft.name, brandName: draft.brandName || draft.name, niche: draft.niche, category: draft.category || 'other',
+        language: draft.language === '_other' ? (draft.languageOther || 'en') : (draft.language || 'bn'), timezone: draft.timezone, enabled: isNew ? true : S.accounts[id].enabled !== false,
         facebook: { enabled: true, pageId: draft.pageId, pageName: draft.pageName || '', ...(draft.verifiedAt ? { verifiedAt: draft.verifiedAt } : {}), ...(draft.token ? { token: draft.token } : {}) },
         instagram: { enabled: !!draft.igEnabled, userId: draft.igUserId || '', username: (draft.igUsername || '').replace(/^@/, '') },
       };
       if (isNew) {
-        data.slots = []; data.cardSource = 'custom'; data.customCards = []; data.whenEmpty = 'card'; data.afterPublish = 'move'; data.aiCaptions = true; data.videoFormat = 'auto';
+        data.slots = []; data.cardSource = 'ai'; data.hashtagMode = 'auto'; data.customCards = []; data.whenEmpty = 'card'; data.afterPublish = 'move'; data.aiCaptions = true; data.videoFormat = 'auto';
       }
       e.target.disabled = true;
       try { await saveAccount(newId, data); toast(isNew ? 'Page যোগ হয়েছে ✓ এবার পোস্টের প্ল্যান বানান' : 'সংরক্ষিত হয়েছে ✓', 'ok'); closeModal(); if (isNew) location.hash = `#/plan/${newId}`; } catch (err) { toast(err.message, 'bad'); e.target.disabled = false; }
