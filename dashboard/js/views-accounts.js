@@ -1,4 +1,5 @@
 // Facebook Pages + Instagram pages, and the "add / edit account" window.
+import { openFbLogin } from './fb-login.js';
 import { $, $$, esc, bn, S, icon, openModal, closeModal, toast, saveAccount, removeAccount, slugify, TIMEZONES, CATEGORY_GROUPS, LANGUAGES, catLabel, langLabel, slotCounts, accountIssues, confirmBox, copyText } from './core.js';
 
 const GRAPH = 'https://graph.facebook.com/v26.0';
@@ -69,6 +70,7 @@ function wire(view) {
     const card = btn.closest('[data-id]'); const id = card ? card.dataset.id : null;
     const act = btn.dataset.action;
     if (act === 'add') openAccountModal(null);
+    if (act === 'fblogin') openFbLogin();
     if (act === 'edit') openAccountModal(id);
     if (act === 'edit-ig') openAccountModal(id, 3);
     if (act === 'delete') {
@@ -89,9 +91,9 @@ export function renderPages(view) {
   const ids = Object.keys(S.accounts).sort();
   view.innerHTML = `
     <div class="page-head"><div class="grow"><h2>Facebook Page</h2><p>যতগুলো Page চান যোগ করুন। প্রতিটির আলাদা প্ল্যান, আলাদা ছবি/ভিডিও আর আলাদা Instagram থাকবে।</p></div>
-      <button class="btn primary" data-action="add">${icon('plus', 18)} নতুন Page যোগ করুন</button></div>
+      <div class="row wrap gap-sm"><button class="btn primary" data-action="fblogin">${icon('fb', 18)} Facebook দিয়ে Page যোগ করুন</button><button class="btn" data-action="add">${icon('plus', 18)} হাতে Token দিয়ে যোগ করুন</button></div></div>
     ${ids.length ? `<div class="grid g-auto">${ids.map((id) => accountCard(id, S.accounts[id])).join('')}</div>`
-    : emptyState('এখনো কোনো Page যোগ করা হয়নি', 'প্রথম Facebook Page যোগ করুন — ধাপে ধাপে দেখিয়ে দেওয়া হবে। Token কোথায় পাবেন তা "সেটআপ গাইড"-এ আছে।', `<button class="btn primary" data-action="add">${icon('plus', 18)} প্রথম Page যোগ করুন</button> <a class="btn" href="#/guide">সেটআপ গাইড দেখুন</a>`)}`;
+    : emptyState('এখনো কোনো Page যোগ করা হয়নি', 'প্রথম Facebook Page যোগ করুন — ধাপে ধাপে দেখিয়ে দেওয়া হবে। Token কোথায় পাবেন তা "সেটআপ গাইড"-এ আছে।', `<button class="btn primary" data-action="fblogin">${icon('fb', 18)} Facebook দিয়ে যোগ করুন</button> <button class="btn" data-action="add">${icon('plus', 18)} হাতে Token দিয়ে</button> <a class="btn" href="#/guide">সেটআপ গাইড দেখুন</a>`)}`;
   wire(view);
 }
 
