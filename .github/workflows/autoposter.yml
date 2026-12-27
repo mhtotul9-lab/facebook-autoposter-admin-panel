@@ -3,6 +3,9 @@ name: Autoposter
 # Runs every 30 minutes (06:00 - 00:30 Bangladesh time), reads your plans from the dashboard (Firebase)
 # and publishes the posts whose time has come. Posts can go out 0-30 minutes after the planned time.
 #
+# NOTE: GitHub's own timer is often late or skips runs. For exact timing let cron-job.org (free) trigger this
+# workflow every 10 minutes - see dashboard > Setup guide > part 9. Both can stay on; they never overlap.
+#
 # GitHub private repositories get 2000 free minutes a month; this schedule uses about 1500.
 # If your repository is PUBLIC, minutes are unlimited - then you can change the cron line to "*/10 * * * *".
 on:
@@ -42,6 +45,7 @@ jobs:
       IN_ACCOUNT: ${{ inputs.account }}
       IN_SLOT: ${{ inputs.slot }}
       IN_DRY: ${{ inputs.dry_run }}
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Check out the project
         uses: actions/checkout@v4
@@ -72,7 +76,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          git add accounts
           if git diff --cached --quiet; then
             echo "No file changes to save."
           else
