@@ -2,6 +2,30 @@
 import { $, esc, bn, S, icon, ago, fmtDateTime, fmtTime12, nowIn, KINDS, slotCounts, statusBadge, runnerInfo, accountIssues } from './core.js';
 import { githubReady } from './github.js';
 
+const minutesOf = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+
+function pageCounts(id, a) {
+  const now = nowIn(a.timezone || 'Asia/Dhaka');
+  const st = S.states[id] && S.states[id].date === now.date ? S.states[id] : { done: {} };
+  const c = { plan: 0, ok: 0, fail: 0, missed: 0, wait: 0, later: 0 };
+  (a.slots || []).filter((s) => s.enabled !== false && (!(s.days || []).length || s.days.includes(now.weekday))).forEach((s) => {
+    c.plan += 1; const r = (st.done || {})[s.id];
+    if (r === 'ok' || r === 'partial' || r === 'skipped') c.ok += 1; else if (r === 'failed') c.fail += 1;
+    else if (minutesOf(now.time) - minutesOf(s.time) > 180) c.missed += 1; else if (s.time <= now.time) c.wait += 1; else c.later += 1;
+  });
+  return c;
+}
+
+function pageStatusTable(active) {
+  if (!active.length) return '';
+  const rows = active.map(([id, a]) => {
+    const c = pageCounts(id, a); const last = S.logs.find((l) => l.accountId === id && (l.status === 'ok' || l.status === 'partial'));
+    const state = c.plan === 0 ? '<span class="badge b-mute">আজ প্ল্যান নেই</span>' : (c.fail || c.missed) ? '<span class="badge b-bad">সমস্যা আছে</span>' : c.ok === c.plan ? '<span class="badge b-ok">সব হয়েছে</span>' : c.ok ? '<span class="badge b-info">চলছে</span>' : c.wait ? '<span class="badge b-warn">অপেক্ষায়</span>' : '<span class="badge b-mute">এখনো সময় হয়নি</span>';
+    return `<tr><td><b>${esc(a.name || id)}</b></td><td>${state}</td><td>${bn(c.plan)}</td><td style="color:var(--ok)"><b>${bn(c.ok)}</b></td><td>${bn(c.wait + c.later)}</td><td style="color:var(--bad)">${bn(c.missed)}</td><td style="color:var(--bad)">${bn(c.fail)}</td><td class="small muted">${last ? esc(ago(last.date)) : '—'}</td></tr>`;
+  }).join('');
+  return `<div class="card" style="margin-bottom:18px"><div class="card-head"><h3 class="grow">কোন Page-এ আজ কী অবস্থা</h3></div><div class="table-wrap"><table class="t"><thead><tr><th>Page</th><th>অবস্থা</th><th>পরিকল্পিত</th><th>হয়েছে</th><th>বাকি</th><th>মিস</th><th>ব্যর্থ</th><th>সর্বশেষ পোস্ট</th></tr></thead><tbody>${rows}</tbody></table></div><div class="card-pad small muted" style="border-top:1px solid var(--line)">"মিস" = সময়ের ৩ ঘণ্টা পরও পোস্ট হয়নি (সাধারণত পোস্টার সময়মতো চলেনি — গাইডের cron-job.org ধাপটা করলে এটা আর হবে না)। কারণ "পোস্ট লগ"-এ।</div></div>`;
+}
+
 function todayRows(id, a) {
   const tz = a.timezone || 'Asia/Dhaka'; const now = nowIn(tz);
   const st = S.states[id] && S.states[id].date === now.date ? S.states[id] : { done: {}, attempts: {} };
@@ -9,7 +33,7 @@ function todayRows(id, a) {
   return slots.map((s) => {
     const res = (st.done || {})[s.id];
     let cls = ''; let label = '';
-    if (res === 'ok') { cls = 'done'; label = '<span class="badge b-ok">পোস্ট হয়েছে</span>'; } else if (res === 'partial') { cls = 'part'; label = '<span class="badge b-warn">আংশিক</span>'; } else if (res === 'failed') { cls = 'fail'; label = '<span class="badge b-bad">ব্যর্থ</span>'; } else if (res === 'skipped') { cls = 'done'; label = '<span class="badge b-mute">বাদ</span>'; } else if (s.time <= now.time) { cls = 'wait'; label = '<span class="badge b-info">অপেক্ষায়</span>'; } else { label = '<span class="badge b-mute">আসছে</span>'; }
+    if (res === 'ok') { cls = 'done'; label = '<span class="badge b-ok">পোস্ট হয়েছে</span>'; } else if (res === 'partial') { cls = 'part'; label = '<span class="badge b-warn">আংশিক</span>'; } else if (res === 'failed') { cls = 'fail'; label = '<span class="badge b-bad">ব্যর্থ</span>'; } else if (res === 'skipped') { cls = 'done'; label = '<span class="badge b-mute">বাদ</span>'; } else if (minutesOf(now.time) - minutesOf(s.time) > 180) { cls = 'fail'; label = '<span class="badge b-bad">মিস হয়েছে</span>'; } else if (s.time <= now.time) { cls = 'wait'; label = '<span class="badge b-info">অপেক্ষায়</span>'; } else { label = '<span class="badge b-mute">আসছে</span>'; }
     const pf = (s.platforms || ['facebook']).map((p) => (p === 'facebook' ? `<span class="badge b-fb">FB</span>` : `<span class="badge b-ig">IG</span>`)).join(' ');
     return `<div class="tl ${cls}"><span class="time">${esc(fmtTime12(s.time))}</span><span class="node"></span><span>${icon(KINDS[s.kind] ? KINDS[s.kind].icon : 'card', 15)} ${esc((KINDS[s.kind] || {}).label || s.kind)} ${pf}</span>${label}</div>`;
   }).join('');
@@ -57,12 +81,13 @@ export function renderOverview(view) {
   view.innerHTML = `
     <div class="page-head"><div class="grow"><h2>ওভারভিউ</h2><p>আপনার সব Page-এর আজকের অবস্থা এক নজরে।</p></div><a class="btn primary" href="#/pages">${icon('plus', 18)} Page যোগ করুন</a></div>
     ${checklist()}
-    ${run.stale && accs.length && S.states._runner ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>পোস্টার অনেকক্ষণ চলেনি।</b> শেষ রান: ${esc(ago(run.last))}। GitHub-এর Actions ট্যাবে গিয়ে "Autoposter" workflow চালু আছে কিনা দেখুন, আর FIREBASE_SERVICE_ACCOUNT secret ঠিক আছে কিনা মিলিয়ে নিন।</div></div>` : ''}
+    ${run.stale && accs.length && S.states._runner ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>পোস্টার অনেকক্ষণ চলেনি।</b> শেষ রান: ${esc(ago(run.last))}। GitHub-এর Actions ট্যাবে গিয়ে "Autoposter" workflow চালু আছে কিনা দেখুন, আর FIREBASE_SERVICE_ACCOUNT secret ঠিক আছে কিনা মিলিয়ে নিন। সবকিছু ঠিক থাকলেও GitHub-এর নিজের টাইমার প্রায়ই দেরি করে বা রান বাদ দেয় — এর স্থায়ী সমাধান: <a href="#/guide">গাইডের ৯ নম্বর পর্ব (cron-job.org)</a>।</div></div>` : ''}
     <div class="grid g-4" style="margin-bottom:18px">
       ${stat('সক্রিয় Page', active.length, `মোট ${bn(accs.length)}টা যোগ করা`, 'fb')}
       ${stat('Instagram সংযুক্ত', igCount, 'Page-এর সাথে লিংক করা', 'ig')}
       ${stat('আজকের পরিকল্পিত পোস্ট', planned, `এ পর্যন্ত হয়েছে ${bn(posted)}টা`, 'calendar')}
       ${stat('আজ ব্যর্থ', failed, failed ? 'লগে কারণ দেখুন' : 'সব ঠিক আছে', 'alert')}</div>
+    ${pageStatusTable(active)}
     <div class="grid g-2" style="align-items:start">
       <div class="stack">${active.length ? active.map(([id, a]) => {
     const issues = accountIssues(a); const rows = todayRows(id, a); const c = slotCounts(a.slots);

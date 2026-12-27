@@ -14,7 +14,8 @@ let ctx = null; // { id, draft, tab, dirty }
 const clone = (v) => JSON.parse(JSON.stringify(v));
 function makeDraft(a) {
   return {
-    slots: clone(a.slots || []), customCards: clone(a.customCards || []), cardSource: a.cardSource || 'ai', cardBadge: a.cardBadge || '', driveFolderUrl: a.driveFolderUrl || '', hashtagMode: a.hashtagMode || 'auto',
+    slots: clone(a.slots || []), customCards: clone(a.customCards || []), cardSource: a.cardSource || 'ai', cardBadge: a.cardBadge || '', driveFolderUrl: a.driveFolderUrl || '', hashtagMode: a.hashtagMode || 'auto', captionMode: a.captionMode || 'ai', sameCaption: a.sameCaption || '',
+    captionMapText: Object.entries(a.captionMap || {}).map(([k, v]) => `${k} | ${String(v).replace(/\n/g, ' ⏎ ')}`).join('\n'),
     hashtags: a.hashtags || '', defaultCaptions: (a.defaultCaptions || []).join('\n'), aiCaptions: a.aiCaptions !== false,
     whenEmpty: a.whenEmpty || 'card', afterPublish: a.afterPublish || 'move', videoFormat: a.videoFormat || 'auto',
   };
@@ -85,13 +86,24 @@ function captionTab(a, d) {
     <div class="row"><label class="switch"><input type="checkbox" data-df="aiCaptions" ${d.aiCaptions ? 'checked' : ''}><i></i></label><div><b>আপনার ছবি/ভিডিও দেখে AI দিয়ে ক্যাপশন লেখান (পেজের ভাষায়)</b><div class="small muted">Gemini-র ফ্রি key লাগে। ${hasKey ? '<span style="color:var(--ok)">✓ key বসানো আছে।</span>' : 'এখনো key বসানো নেই — "সেটিংস" পেজে বসান (বা GitHub Secret-এ)।'} ছবি আপলোডের সময় নিজে ক্যাপশন লিখলে সেটাই সবার আগে ব্যবহার হয়।</div></div></div></div>`;
 }
 
+function parseCaptionMap(text) {
+  const map = {};
+  String(text || '').split('\n').forEach((line) => { const i = line.indexOf('|'); if (i < 1) return; const k = line.slice(0, i).trim().toLowerCase(); const v = line.slice(i + 1).replace(/\s*⏎\s*/g, '\n').trim(); if (k && v) map[k] = v; });
+  return map;
+}
+
 function driveTab(a, d) {
   const email = (S.states._runner || {}).serviceEmail || '';
   return `<div class="stack"><div class="card card-pad stack">
     <div><div class="section-title">Google Drive ফোল্ডার (ছবি/ভিডিওর উৎস)</div><div class="small muted">এই Page-এর ছবি ও ভিডিও এখানে রাখুন। পোস্টার নাম অনুযায়ী একটার পর একটা নেবে, প্রতিটা একবারই পোস্ট হবে (Drive-এর কিছু বদলায় না)।</div></div>
     <label class="field">Drive ফোল্ডারের লিংক<input type="text" data-df="driveFolderUrl" value="${esc(d.driveFolderUrl)}" placeholder="https://drive.google.com/drive/folders/…"></label>
     <div class="notice ${email ? 'info' : 'warn'}">${icon('info', 18)}<div class="small"><b>ফোল্ডারটা এই ইমেইলের সাথে শেয়ার করুন (Viewer):</b><br>${email ? `<span class="mono" id="svcMail">${esc(email)}</span> <button class="btn sm" data-copymail>${icon('copy', 14)} কপি</button>` : 'পোস্টার একবার চলার পর এখানে ইমেইল দেখা যাবে (আপনার Firebase সার্ভিস অ্যাকাউন্ট JSON-এর <span class="mono">client_email</span>-ও একই)।'}<br>আর Google Cloud-এ <b>Google Drive API</b> চালু থাকতে হবে — গাইডের "নতুন সুবিধা" অংশ দেখুন।</div></div>
-    <div class="small muted"><b>নিজের ক্যাপশন দিতে চাইলে:</b> ছবির সাথে একই নামের .txt ফাইল রাখুন (যেমন <span class="mono">lipstick.jpg</span> + <span class="mono">lipstick.txt</span>)। .txt-এর লেখাই হুবহু ক্যাপশন হবে। না দিলে AI ছবি/ভিডিও দেখে ক্যাপশন + ৩–৪টা হ্যাশট্যাগ লিখবে। ফাইলের নামও AI-কে ইঙ্গিত দেয়।<br><b>ধরন:</b> ছবি jpg/png/webp, ভিডিও mp4/mov। Drive ফোল্ডার ফাঁকা বা না থাকলে GitHub-এর মিডিয়া ফোল্ডার ব্যবহার হবে।</div></div></div>`;
+    <div class="section-title" style="margin-top:6px">কোন ফাইলে কোন ক্যাপশন?</div>
+    <div class="stack"><label class="row" style="align-items:flex-start"><input type="radio" name="cmode" value="ai" ${d.captionMode === 'ai' ? 'checked' : ''}><span><b>AI লিখবে (প্রস্তাবিত)</b><br><span class="small muted">প্রতিটা ছবি/ভিডিও দেখে আলাদা ক্যাপশন + ৩–৪টা হ্যাশট্যাগ।</span></span></label>
+      <label class="row" style="align-items:flex-start"><input type="radio" name="cmode" value="same" ${d.captionMode === 'same' ? 'checked' : ''}><span><b>সব ছবি/ভিডিওতে একই ক্যাপশন</b><br><span class="small muted">নিচের ঘরের লেখাটা সবগুলোতে বসবে (নিচের তালিকায় যেটার আলাদা ক্যাপশন দেবেন সেটা বাদে)।</span></span></label></div>
+    <label class="field" ${d.captionMode === 'same' ? '' : 'style="opacity:.55"'}>সব ফাইলের একই ক্যাপশন<textarea data-df="sameCaption" rows="3" placeholder="আমাদের পেজ ফলো করুন ❤️ #আপনার_ট্যাগ">${esc(d.sameCaption)}</textarea></label>
+    <label class="field">নির্দিষ্ট ফাইলের আলাদা ক্যাপশন <span class="hint">প্রতি লাইনে একটা: <b>ফাইলের নাম | ক্যাপশন</b>। যেমন: <span class="mono">lipstick.jpg | নতুন শেডের লিপস্টিক 💄 কেমন লাগল?</span> (ভিডিওর ক্ষেত্রেও একই, যেমন <span class="mono">review1.mp4 | …</span>)। এই তালিকার লেখা সবার আগে ব্যবহার হবে। ক্যাপশনের ভেতরে নতুন লাইন চাইলে ⏎ চিহ্ন বসান।</span><textarea data-df="captionMapText" rows="6" style="font-family:monospace" placeholder="lipstick.jpg | নতুন শেডের লিপস্টিক 💄\nreview1.mp4 | ভিডিওটা দেখে মতামত জানান!">${esc(d.captionMapText)}</textarea></label>
+    <div class="small muted"><b>অথবা .txt ফাইলে:</b> ছবির সাথে একই নামের .txt ফাইল রাখুন (যেমন <span class="mono">lipstick.jpg</span> + <span class="mono">lipstick.txt</span>)। .txt-এর লেখাই হুবহু ক্যাপশন হবে। না দিলে AI ছবি/ভিডিও দেখে ক্যাপশন + ৩–৪টা হ্যাশট্যাগ লিখবে। ফাইলের নামও AI-কে ইঙ্গিত দেয়।<br><b>ধরন:</b> ছবি jpg/png/webp, ভিডিও mp4/mov। Drive ফোল্ডার ফাঁকা বা না থাকলে GitHub-এর মিডিয়া ফোল্ডার ব্যবহার হবে।</div></div></div>`;
 }
 
 function moreTab(a, d) {
@@ -152,6 +164,7 @@ function wirePlan(view) {
     const ev = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(ev, () => { d[k] = el.type === 'checkbox' ? el.checked : el.value; markDirty(view); });
   });
+  $$('input[name="cmode"]', view).forEach((r) => { r.onchange = () => { d.captionMode = r.value; markDirty(view); paint(view); }; });
   $$('input[name="csrc"]', view).forEach((r) => { r.onchange = () => { readCards(view); d.cardSource = r.value; markDirty(view); paint(view); }; });
 
   // schedule table
@@ -201,7 +214,8 @@ function wirePlan(view) {
     const payload = {
       slots: d.slots.map((s) => ({ id: s.id, time: s.time, kind: s.kind, platforms: s.platforms && s.platforms.length ? s.platforms : ['facebook'], days: s.days || [], enabled: s.enabled !== false })),
       customCards: d.customCards.filter((c) => (c.h || '').trim()), cardSource: d.cardSource, cardBadge: d.cardBadge, hashtags: d.hashtags,
-      driveFolderUrl: (d.driveFolderUrl || '').trim(), hashtagMode: d.hashtagMode,
+      driveFolderUrl: (d.driveFolderUrl || '').trim(), hashtagMode: d.hashtagMode, captionMode: d.captionMode, sameCaption: String(d.sameCaption || '').trim(),
+      captionMap: parseCaptionMap(d.captionMapText),
       defaultCaptions: String(d.defaultCaptions || '').split('\n').map((x) => x.trim()).filter(Boolean), aiCaptions: d.aiCaptions,
       whenEmpty: d.whenEmpty, afterPublish: d.afterPublish, videoFormat: d.videoFormat,
     };

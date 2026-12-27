@@ -32,7 +32,7 @@ from content import CONTENT
 from store import now_iso, open_store
 
 HERE = Path(__file__).resolve().parent
-GRACE_MINUTES = 90      # a slot is still posted up to 90 minutes late (GitHub can start a run late)
+GRACE_MINUTES = 180     # a slot is still posted up to 3 hours late (GitHub's own timer is often late or skips runs)
 MAX_ATTEMPTS = 3        # a post that keeps failing is tried 3 times, then given up for the day
 SITES = ("facebook", "instagram")
 KINDS = ("image", "video", "card", "trend", "ai_image")
@@ -229,16 +229,46 @@ def ai_image_post(account: dict, account_id: str, state: dict, out_base: Path, t
             "how": f"AI ছবি ({service}): {idea['topic']}", "notice": notice, "idea": idea["topic"]}
 
 
+def lookup_caption(account: dict, names: list[str]) -> str:
+    """Caption the admin typed for this exact file name (dashboard -> Google Drive tab -> per-file captions)."""
+    table = account.get("captionMap") or {}
+    if not isinstance(table, dict):
+        return ""
+    for name in names:
+        text = table.get(str(name).strip().lower())
+        if text and str(text).strip():
+            return str(text).strip()
+    return ""
+
+
+def with_fixed_tags(account: dict, text: str) -> str:
+    """Your own caption is used as written; your fixed hashtags are added only when you chose "fixed" or "both"."""
+    if str(account.get("hashtagMode") or "auto") in ("fixed", "both"):
+        fixed = ai_content.clean_tags(str(account.get("hashtags") or ""), limit=8)
+        missing = [t for t in fixed if t.lower() not in text.lower()]
+        if missing:
+            return f"{text}\n\n{' '.join(missing)}"
+    return text
+
+
 def media_caption(account: dict, brand: str, state: dict, source: Path, preview: Path | None, is_video: bool,
-                  number: int, tags: str, sidecar_text: str = "") -> tuple[str, str]:
-    """Caption order: your own text (.txt / captions.json) -> AI caption + 3-4 hashtags -> standard caption + hashtags."""
+                  number: int, tags: str, sidecar_text: str = "", orig_name: str = "") -> tuple[str, str]:
+    """Caption order: caption typed for this file in the dashboard -> its .txt file -> "same caption for all" ->
+    captions.json -> AI caption + 3-4 hashtags -> standard caption + hashtags."""
+    orig = Path(orig_name or source.name)
+    typed = lookup_caption(account, [orig.name, orig.stem])
+    if typed:
+        return with_fixed_tags(account, typed), "ড্যাশবোর্ডে দেওয়া এই ফাইলের ক্যাপশন"
     if sidecar_text.strip():
         return sidecar_text.strip(), "আপনার দেওয়া ক্যাপশন (.txt)"
+    same = str(account.get("sameCaption") or "").strip()
+    if account.get("captionMode") == "same" and same:
+        return with_fixed_tags(account, same), "সব ফাইলে একই ক্যাপশন"
     mine, how = app.queue_caption(source, None, "", tags, {"extra": {"ai_captions": False}}, {}) if source.exists() else ("", "")
     if how.startswith("your caption"):
         return mine, "আপনার দেওয়া ক্যাপশন"
     if account.get("aiCaptions", True) is not False:
-        data = ai_content.media_caption(account, brand, preview, source.stem.replace("_", " ").replace("-", " "), is_video,
+        data = ai_content.media_caption(account, brand, preview, orig.stem.replace("_", " ").replace("-", " "), is_video,
                                         history(state))
         if data:
             return f"{data['caption']}\n\n{ai_content.tag_line(account, data['tags'], tags)}", "AI ক্যাপশন + হ্যাশট্যাগ"
@@ -324,11 +354,11 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
             if is_video:
                 info = app.probe_video(source)
                 caption, how = media_caption(account, brand, state, source, app.video_cover(source, info), True, number, tags,
-                                             found["text"])
+                                             found["text"], found["name"])
                 return {"kind": "video", "image": None, "video": source, "info": info, "how": f"Drive ভিডিও ({found['name']}) — {how}",
                         "caption": caption, "notice": note, "queue_left": left, "drive_id": found["id"]}
             photo = app.prepare_photo(source, out_base.with_suffix(".jpg"))
-            caption, how = media_caption(account, brand, state, source, photo, False, number, tags, found["text"])
+            caption, how = media_caption(account, brand, state, source, photo, False, number, tags, found["text"], found["name"])
             return {"kind": "image", "image": photo, "video": None, "info": {}, "how": f"Drive ছবি ({found['name']}) — {how}",
                     "caption": caption, "notice": note, "queue_left": left, "drive_id": found["id"]}
 

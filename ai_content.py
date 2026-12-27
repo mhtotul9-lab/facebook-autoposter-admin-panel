@@ -106,12 +106,91 @@ CATEGORIES = {
               "tags": ["#trending", "#daily", "#popular", "#new"]},
 }
 
+# ---- many more categories (style sets are shared to keep this list short) -------------------------------
+_STYLE = {
+    "product": ["premium product photography, soft studio light", "clean flat-lay on a pastel background", "lifestyle photo of the product in use, natural light", "bold minimal poster art"],
+    "food": ["mouth-watering food photography, natural daylight", "overhead flat-lay on a rustic table", "close-up macro shot with steam and texture", "warm cafe-style photography"],
+    "pet": ["adorable close-up pet photography, natural light, shallow depth of field", "playful candid animal photo outdoors", "cute soft watercolor illustration of the animal", "cozy home photo with the pet, warm tones"],
+    "wild": ["National-Geographic style wildlife photography", "dramatic golden-hour wildlife shot", "macro nature photography, rich detail", "detailed natural-history illustration"],
+    "movie": ["cinematic movie-poster style artwork with dramatic lighting (original, no real people or existing characters)", "moody film-still look with anamorphic light flares", "popcorn, tickets and cinema seats photography", "retro film-reel and clapperboard illustration"],
+    "anime": ["original anime-style illustration (no existing characters)", "colourful cartoon scene, bold outlines", "soft pastel illustrated character art (original)", "dynamic comic-panel style artwork"],
+    "game": ["neon-lit gaming setup photography", "stylised 3D game-world render (original)", "retro pixel-art scene", "dramatic controller and screen glow photo"],
+    "sport": ["dynamic sports photography, motion blur", "stadium atmosphere at night", "bold graphic sports poster art", "close-up of sports equipment, dramatic light"],
+    "music": ["concert stage lights photography", "vintage vinyl and headphones still life", "colourful abstract sound-wave art", "cozy acoustic instrument photography"],
+    "nature": ["breathtaking landscape photography at golden hour", "misty forest morning, soft light", "macro flowers and dew drops", "peaceful watercolour landscape"],
+    "art": ["colourful hand-crafted paper and craft photography", "bright flat-lay of art supplies", "textured painting close-up", "clean DIY tutorial style photo"],
+    "vehicle": ["sleek vehicle photography at sunset", "detail shot of chrome and paint", "urban street scene with the vehicle", "clean showroom style render"],
+    "people": ["warm lifestyle photograph of everyday life (no identifiable real person)", "soft illustration of a cozy everyday moment", "bright minimal modern illustration", "candid street-style scene"],
+    "quote": ["minimal abstract gradient art", "calm sunrise over the sea", "soft textured paper background with plants", "dreamy night sky with stars"],
+    "learn": ["bright study-desk photography", "colourful flat illustration of learning", "clean infographic-style poster art", "warm library photography"],
+    "home": ["bright interior design photography", "cozy corner with warm light", "indoor plants and natural textures", "soft illustrated home scene"],
+}
+_MORE = [
+    # id, bn label, description for the AI, style set, hashtags
+    ("pets_dogs", "কুকুর", "a dogs page: dog breeds, training, care, funny and heart-warming dog moments", "pet", "#dogs #doglover #puppy #dogsofinstagram"),
+    ("pets_cats", "বিড়াল", "a cats page: cat behaviour, care, funny and cute cat moments", "pet", "#cats #catlover #kitten #catsofinstagram"),
+    ("pets_birds", "পাখি (পোষা/বন্য)", "a birds page: pet birds, wild birds, bird facts and care", "wild", "#birds #birdlover #birdwatching #nature"),
+    ("pets_general", "পোষা প্রাণী (সব)", "a pets page covering dogs, cats, rabbits, birds and other pets: care, fun, facts", "pet", "#pets #petlover #animals #petcare"),
+    ("wildlife", "বন্যপ্রাণী", "a wildlife page: wild animals, jungles, conservation, amazing animal facts", "wild", "#wildlife #animals #nature #wildlifephotography"),
+    ("aquarium", "মাছ / অ্যাকুরিয়াম", "an aquarium and fish page: fish species, tank setup, care tips", "wild", "#aquarium #fishtank #fishkeeping #aquascape"),
+    ("farm_animals", "গবাদিপশু / হাঁস-মুরগি", "a farm animals page: cows, goats, poultry, farming tips and daily farm life", "wild", "#farming #livestock #farmlife #poultry"),
+    ("movies", "মুভি রিভিউ / আলোচনা", "a movies page: movie discussions, recommendations, trivia, genres (never invent plot facts you are unsure of; keep it opinion-style and spoiler-free)", "movie", "#movies #film #cinema #moviereview"),
+    ("series", "ওয়েব সিরিজ / ড্রামা", "a web series and drama page: recommendations, discussions, spoiler-free thoughts", "movie", "#webseries #drama #bingewatch #series"),
+    ("anime_cartoon", "অ্যানিমে / কার্টুন", "an anime and cartoons page: recommendations, discussions, fan questions (spoiler-free)", "anime", "#anime #cartoon #animelover #manga"),
+    ("gaming", "গেমিং", "a gaming page: game tips, discussions, mobile and PC games, esports", "game", "#gaming #gamer #games #esports"),
+    ("cricket", "ক্রিকেট", "a cricket page: cricket talk, fan questions, trivia, general discussion (no invented scores or news)", "sport", "#cricket #cricketlover #bpl #cricketfans"),
+    ("football", "ফুটবল", "a football page: football talk, fan questions, trivia (no invented scores or transfer news)", "sport", "#football #soccer #footballfans #goal"),
+    ("sports", "খেলাধুলা (সাধারণ)", "a general sports page: sports facts, motivation, fan questions", "sport", "#sports #athlete #fitness #game"),
+    ("music", "গান / মিউজিক", "a music page: songs, genres, music talk and recommendations (never quote lyrics)", "music", "#music #song #musiclover #playlist"),
+    ("facts", "মজার তথ্য / জানা-অজানা", "a fun facts page: surprising, verifiable general-knowledge facts", "learn", "#facts #didyouknow #knowledge #learning"),
+    ("science", "বিজ্ঞান", "a science page: simple science explanations and discoveries", "learn", "#science #knowledge #stem #discovery"),
+    ("history", "ইতিহাস", "a history page: well-known historical events and stories (only well-established facts)", "learn", "#history #historyfacts #heritage #past"),
+    ("nature", "প্রকৃতি", "a nature page: landscapes, seasons, plants, weather moods", "nature", "#nature #naturelovers #landscape #beautiful"),
+    ("photography", "ফটোগ্রাফি", "a photography page: photo tips, composition ideas, camera and phone photography", "nature", "#photography #photooftheday #photographer #phototips"),
+    ("art_craft", "আর্ট / DIY / ক্রাফট", "an art, craft and DIY page: easy project ideas, techniques, inspiration", "art", "#art #diy #craft #handmade"),
+    ("gardening", "বাগান / গাছ", "a gardening and plants page: plant care, balcony and terrace gardening tips", "nature", "#gardening #plants #plantlover #garden"),
+    ("agriculture", "কৃষি", "an agriculture page: farming practices, crops, seasonal advice (general advice only)", "nature", "#agriculture #farming #crops #farmer"),
+    ("cars_bikes", "গাড়ি / বাইক", "a cars and bikes page: vehicle talk, maintenance tips, riding and driving culture", "vehicle", "#cars #bikes #automotive #ride"),
+    ("real_estate", "রিয়েল এস্টেট / প্লট-ফ্ল্যাট", "a real estate page: home buying tips, interior ideas, property advice (no invented prices or listings)", "home", "#realestate #property #home #investment"),
+    ("jobs", "চাকরি / ক্যারিয়ার টিপস", "a jobs and career-tips page: CV, interview, skills advice (no fake job offers)", "learn", "#jobs #career #jobsearch #interviewtips"),
+    ("apps_tips", "মোবাইল অ্যাপ / টিপস", "a mobile apps and phone tips page: useful features, tricks, app ideas", "product", "#apps #mobiletips #android #techtips"),
+    ("online_income", "ফ্রিল্যান্সিং / অনলাইন কাজ", "a freelancing and online skills page: skills, tools, work habits (no income promises or get-rich claims)", "learn", "#freelancing #onlinework #skills #remotework"),
+    ("finance_tips", "সঞ্চয় / ব্যক্তিগত অর্থ টিপস", "a personal money habits page: saving, budgeting basics (general habits only, no investment advice or promises)", "learn", "#savings #budgeting #money #financetips"),
+    ("jewelry", "গহনা / জুয়েলারি", "a jewelry page: styles, occasions, care tips", "product", "#jewelry #accessories #gold #style"),
+    ("bags_watch", "ব্যাগ / ঘড়ি / অ্যাক্সেসরিজ", "a bags, watches and accessories page: styling and care tips", "product", "#bags #watches #accessories #style"),
+    ("baby_products", "বেবি প্রোডাক্ট / মা ও শিশু", "a mother-and-baby products page: everyday parenting tips, product ideas (no medical claims)", "product", "#baby #mom #parenting #babycare"),
+    ("furniture", "ফার্নিচার", "a furniture page: styles, room layouts, care tips", "home", "#furniture #interior #homedecor #design"),
+    ("electronics", "ইলেকট্রনিক্স / মোবাইল", "an electronics and mobile phones page: features explained, buying tips (no invented prices or specs)", "product", "#electronics #smartphone #gadgets #tech"),
+    ("books", "বই / সাহিত্য", "a books page: reading habits, recommendations, book talk (never quote long passages)", "learn", "#books #reading #booklover #bookstagram"),
+    ("poetry", "কবিতা / শায়েরি (মৌলিক)", "an original short-poetry and thoughts page: the AI writes its own original lines, never copies known poems or lyrics", "quote", "#poetry #words #feelings #writing"),
+    ("quotes_love", "ভালোবাসা / সম্পর্কের উক্তি", "a relationship and love-thoughts page: gentle, respectful, original lines", "quote", "#love #relationship #feelings #quotes"),
+    ("memes_fun", "মিম / হাসির পোস্ট", "a humour page: light, clean, relatable jokes and polls (no offensive or targeted humour)", "people", "#funny #memes #humor #relatable"),
+    ("salon_hair", "সেলুন / হেয়ার কেয়ার", "a salon and hair-care page: hair styles, care routines, grooming tips", "product", "#hair #salon #haircare #hairstyle"),
+    ("mehendi_bridal", "মেহেদি / বিয়ে / ইভেন্ট", "a mehendi, bridal and events page: ideas for weddings, decor, looks", "product", "#wedding #bridal #mehendi #event"),
+    ("restaurant", "রেস্টুরেন্ট / ক্যাফে", "a restaurant or cafe page: dishes, ambience, dining ideas (no invented prices or offers)", "food", "#restaurant #foodie #cafe #dining"),
+    ("street_food", "স্ট্রিট ফুড", "a street food page: local snacks, food culture, taste talk", "food", "#streetfood #foodie #snacks #localfood"),
+    ("bakery_cake", "কেক / বেকারি", "a bakery and cake page: cake designs, baking tips, celebration ideas", "food", "#cake #bakery #dessert #baking"),
+    ("tea_coffee", "চা / কফি", "a tea and coffee page: brewing, moods, cafe culture", "food", "#coffee #tea #coffeelover #chai"),
+    ("gym_yoga", "জিম / যোগব্যায়াম", "a gym and yoga page: workouts, form tips, routines, motivation (general fitness only)", "sport", "#gym #yoga #workout #fitnessmotivation"),
+    ("language_learning", "ভাষা শেখা (ইংরেজি ইত্যাদি)", "a language-learning page: daily words, phrases, grammar tips", "learn", "#learnenglish #vocabulary #language #study"),
+    ("kids_stories", "শিশুদের গল্প / ছড়া", "a kids stories and rhymes page: short original child-friendly stories and rhymes", "people", "#kidsstories #rhymes #children #storytime"),
+    ("quiz_trivia", "কুইজ / ধাঁধা", "a quiz and riddles page: fun questions with options for people to answer in comments", "learn", "#quiz #trivia #riddle #brainteaser"),
+    ("travel_country", "দেশ ও সংস্কৃতি পরিচিতি", "a country-and-culture page about the target country (see the page description): places, food, traditions, language, daily life", "nature", "#travel #culture #country #explore"),
+    ("devotional", "ভক্তি / আধ্যাত্মিক (সাধারণ)", "a devotional and spiritual-thoughts page: gentle, respectful, non-controversial reflections", "quote", "#spiritual #peace #devotion #mindfulness"),
+]
+for _id, _bn, _desc, _st, _tags in _MORE:
+    CATEGORIES[_id] = {"bn": _bn, "desc": _desc, "styles": _STYLE[_st], "tags": _tags.split()}
+
 # code -> (name for the AI, can a text card be drawn in it with our fonts?)
 LANGUAGES = {
     "bn": ("Bengali (Bangla)", True), "en": ("English", True), "hi": ("Hindi", False), "ur": ("Urdu", False),
     "ar": ("Arabic", False), "es": ("Spanish", True), "fr": ("French", True), "pt": ("Portuguese", True),
     "id": ("Indonesian", True), "ms": ("Malay", True), "tr": ("Turkish", True), "de": ("German", True),
-    "ta": ("Tamil", False), "ne": ("Nepali", False),
+    "ta": ("Tamil", False), "ne": ("Nepali", False), "it": ("Italian", True), "nl": ("Dutch", True), "pl": ("Polish", True),
+    "vi": ("Vietnamese", True), "fil": ("Filipino (Tagalog)", True), "sw": ("Swahili", True), "ru": ("Russian", False),
+    "fa": ("Persian (Farsi)", False), "th": ("Thai", False), "ja": ("Japanese", False), "ko": ("Korean", False),
+    "zh": ("Chinese (Simplified)", False), "te": ("Telugu", False), "mr": ("Marathi", False), "pa": ("Punjabi", False),
+    "si": ("Sinhala", False), "my": ("Burmese", False),
 }
 
 CARD_BADGE_EN = {"default": "Today's thought"}
@@ -153,7 +232,11 @@ def can_draw_card(code: str) -> bool:
 def niche_text(account: dict) -> str:
     info = category_info(account)
     extra = str(account.get("niche") or "").strip()
-    return info["desc"] + (f". Page description from the admin: {extra}" if extra else "")
+    country = str(account.get("country") or "").strip()
+    text = info["desc"] + (f". Page description from the admin: {extra}" if extra else "")
+    if country:
+        text += f". Target audience / country: {country} (use local context, culture and seasons of that country)"
+    return text
 
 
 # --------------------------------------------------------------------------------------
