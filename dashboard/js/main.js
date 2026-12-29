@@ -4,6 +4,7 @@ import { renderPages, renderInstagram } from './views-accounts.js';
 import { renderPlan, planIsDirty, resetPlanContext } from './views-plan.js';
 import { renderMedia } from './views-media.js';
 import { renderOverview, renderLogs } from './views-overview.js';
+import { renderThreads, renderPinterest, autoRenewTokens } from './views-social.js';
 import { renderSettings } from './views-settings.js';
 import { renderGuide } from './guide.js';
 
@@ -11,13 +12,15 @@ const ROUTES = {
   overview: { title: 'ওভারভিউ', icon: 'home', render: renderOverview, live: true },
   pages: { title: 'Facebook Page', icon: 'fb', render: renderPages, live: true },
   instagram: { title: 'Instagram', icon: 'ig', render: renderInstagram, live: true },
+  threads: { title: 'Threads', icon: 'threads', render: renderThreads, live: true },
+  pinterest: { title: 'Pinterest', icon: 'pin', render: renderPinterest, live: true },
   plan: { title: 'পোস্ট প্ল্যান', icon: 'calendar', render: renderPlan, live: false },
   media: { title: 'মিডিয়া লাইব্রেরি', icon: 'image', render: renderMedia, live: false },
   logs: { title: 'পোস্ট লগ', icon: 'list', render: renderLogs, live: true },
   guide: { title: 'সেটআপ গাইড', icon: 'book', render: renderGuide, live: false },
   settings: { title: 'সেটিংস', icon: 'gear', render: renderSettings, live: false },
 };
-const NAV = [['মূল', ['overview']], ['অ্যাকাউন্ট', ['pages', 'instagram']], ['কাজ', ['plan', 'media', 'logs']], ['সাহায্য ও সেটিং', ['guide', 'settings']]];
+const NAV = [['মূল', ['overview']], ['অ্যাকাউন্ট', ['pages', 'instagram', 'threads', 'pinterest']], ['কাজ', ['plan', 'media', 'logs']], ['সাহায্য ও সেটিং', ['guide', 'settings']]];
 
 let current = { name: null, arg: null };
 let lastHash = '#/overview';
@@ -29,7 +32,7 @@ const parse = () => { const [, name = 'overview', arg = ''] = (location.hash || 
 function buildShell() {
   $('#sidebar').innerHTML = `<div class="logo"><div class="logo-mark">${icon('bolt', 22)}</div><div><div class="logo-name">সোশ্যাল অটোপোস্টার</div><div class="logo-sub">অ্যাডমিন প্যানেল</div></div></div>
     <nav class="nav">${NAV.map(([label, keys]) => `<div class="nav-label">${label}</div>${keys.map((key) => `<a href="#/${key}" data-nav="${key}">${icon(ROUTES[key].icon, 20)}<span>${ROUTES[key].title}</span></a>`).join('')}`).join('')}</nav>
-    <div class="side-foot">Facebook + Instagram<br>স্বয়ংক্রিয় পোস্ট · ১০০% ফ্রি স্ট্যাক</div>`;
+    <div class="side-foot">Facebook · Instagram · Threads · Pinterest<br>স্বয়ংক্রিয় পোস্ট · ১০০% ফ্রি স্ট্যাক</div>`;
   $('#menuBtn').innerHTML = icon('menu', 22);
   $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
   $('#scrim').onclick = () => document.body.classList.remove('nav-open');
@@ -61,6 +64,7 @@ async function render() {
   const route = ROUTES[current.name];
   if (S.error && S.error.code === 'permission-denied') { view.onclick = null; view.innerHTML = permissionBanner(); return; }
   if (!loaded()) { view.onclick = null; view.innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto 12px"></div>ডেটা আনা হচ্ছে…</div>'; return; }
+  autoRenewTokens();
   renderedWithData = true;
   view.onclick = null; view.onchange = null;
   try { await route.render(view, current.arg); } catch (err) { console.error(err); view.innerHTML = `<div class="notice bad">${icon('alert', 20)}<div>পেজটা দেখাতে সমস্যা হয়েছে: ${esc(err.message)}</div></div>`; }

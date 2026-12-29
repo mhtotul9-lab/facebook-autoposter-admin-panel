@@ -143,6 +143,7 @@ table.t tr.off td { opacity: .5; }
 .daychips button.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 .pf { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line-strong); cursor: pointer; font-size: .84rem; font-weight: 600; user-select: none; color: var(--muted); }
 .pf.on.fb { background: #e7f0ff; color: var(--fb); border-color: var(--fb); } .pf.on.ig { background: #fde7f1; color: #c2185b; border-color: #c2185b; }
+.pf.on.th { background:#eee; color:#111; border-color:#111; } .pf.on.pin { background:#ffe6e9; color:#e60023; border-color:#e60023; }
 .pf.off { opacity: .45; cursor: not-allowed; }
 .pf input { display: none; }
 .chip-sum { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -158,6 +158,8 @@ export function statusBadge(status) {
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>', fb: '<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8z"/>',
   ig: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/>',
+  threads: '<path d="M17.5 9.5C16.8 6.5 14.7 5 12 5c-3.3 0-5.5 2.6-5.5 7s2.2 7 5.5 7c2.8 0 4.6-1.5 4.6-3.6 0-2.3-2-3.4-4.3-3.4-1.6 0-2.7.8-2.7 1.9 0 1 .9 1.7 2.1 1.7 1.8 0 2.8-1.3 2.8-3.7 0-1.2-.2-1.9-.4-2.4"/>',
+  pin: '<circle cx="12" cy="12" r="9"/><path d="M10.3 20l1.6-6.4M9.5 12.5c0-2 1.4-3.5 3.2-3.5 1.7 0 2.8 1.1 2.8 2.6 0 2-1.3 3.4-2.8 3.4-.8 0-1.4-.4-1.6-1"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>', image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
   video: '<rect x="3" y="5" width="14" height="14" rx="3"/><path d="M17 10l4-2v8l-4-2"/>', card: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h6"/>',
   trend: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -182,13 +184,17 @@ export function slotCounts(slots) {
 }
 export function accountIssues(a) {
   const issues = [];
-  const fb = a.facebook || {}; const ig = a.instagram || {};
-  if (!fb.pageId) issues.push('Page ID বসানো নেই');
-  if (!fb.token) issues.push('Token বসানো নেই');
+  const fb = a.facebook || {}; const ig = a.instagram || {}; const th = a.threads || {}; const pi = a.pinterest || {};
+  const thOk = !!(th.enabled && th.token && th.userId); const piOk = !!(pi.enabled && pi.token && pi.boardId);
+  const fbOk = !!(fb.pageId && fb.token);
+  if (!fbOk && !thOk && !piOk) { if (!fb.pageId) issues.push('Page ID বসানো নেই'); if (!fb.token) issues.push('Token বসানো নেই'); }
+  if (pi.enabled && pi.token && !pi.boardId) issues.push('Pinterest-এ Board বাছাই করা হয়নি');
   if (!(a.slots || []).length) issues.push('কোনো পোস্টের প্ল্যান নেই');
   if (ig.enabled && !ig.userId && !fb.verifiedAt) issues.push('Instagram এখনো যাচাই হয়নি');
-  const igSlotsWithoutIg = (a.slots || []).some((s) => (s.platforms || []).includes('instagram')) && !ig.enabled;
-  if (igSlotsWithoutIg) issues.push('প্ল্যানে Instagram আছে কিন্তু Instagram সংযুক্ত নয়');
+  const has = (p) => (a.slots || []).some((s) => (s.platforms || []).includes(p));
+  if (has('instagram') && !ig.enabled) issues.push('প্ল্যানে Instagram আছে কিন্তু Instagram সংযুক্ত নয়');
+  if (has('threads') && !thOk) issues.push('প্ল্যানে Threads আছে কিন্তু Threads সংযুক্ত নয়');
+  if (has('pinterest') && !piOk) issues.push('প্ল্যানে Pinterest আছে কিন্তু Pinterest সংযুক্ত নয় (বা Board নেই)');
   return issues;
 }
 export function runnerInfo() {

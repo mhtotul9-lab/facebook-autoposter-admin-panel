@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>সংযোগ হচ্ছে…</title>
+<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f5f6f8;color:#222}div{text-align:center;padding:24px}</style></head>
+<body><div><h3 id="t">সংযোগ সম্পন্ন হচ্ছে…</h3><p id="m">এই উইন্ডো নিজে বন্ধ হয়ে যাবে।</p></div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var result = { code: q.get('code') || '', state: q.get('state') || '', error: q.get('error_description') || q.get('error') || '', at: Date.now() };
+  try { localStorage.setItem('oauthResult', JSON.stringify(result)); } catch (e) { /* ignore */ }
+  try { if (window.opener) window.opener.postMessage({ type: 'oauth-result', result: result }, location.origin); } catch (e) { /* ignore */ }
+  if (result.error || !result.code) { document.getElementById('t').textContent = 'সংযোগ হয়নি'; document.getElementById('m').textContent = result.error || 'অনুমতি দেওয়া হয়নি। এই উইন্ডো বন্ধ করে আবার চেষ্টা করুন।'; return; }
+  setTimeout(function () { window.close(); }, 600);
+})();
+</script></body></html>

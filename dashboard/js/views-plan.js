@@ -23,7 +23,17 @@ function makeDraft(a) {
 const igOn = (a) => !!(a.instagram || {}).enabled;
 const sortSlots = (d) => d.slots.sort((x, y) => String(x.time).localeCompare(String(y.time)));
 
-function platformsFor(a) { return igOn(a) ? ['facebook', 'instagram'] : ['facebook']; }
+const thOn = (a) => !!((a.threads || {}).enabled && (a.threads || {}).token);
+const piOn = (a) => !!((a.pinterest || {}).enabled && (a.pinterest || {}).token && (a.pinterest || {}).boardId);
+const fbOn = (a) => !!((a.facebook || {}).pageId && (a.facebook || {}).token);
+function platformsFor(a) {
+  const out = [];
+  if (fbOn(a) || (!thOn(a) && !piOn(a))) out.push('facebook');
+  if (igOn(a)) out.push('instagram');
+  if (thOn(a)) out.push('threads');
+  if (piOn(a)) out.push('pinterest');
+  return out;
+}
 
 function summaryHtml(d) {
   const c = slotCounts(d.slots);
@@ -41,7 +51,9 @@ function slotRow(s, i, a) {
     <td><select data-k="kind" style="min-width:150px">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${s.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></td>
     <td><div class="row gap-sm">
       <label class="pf fb ${pf.includes('facebook') ? 'on' : ''}"><input type="checkbox" data-pf="facebook" ${pf.includes('facebook') ? 'checked' : ''}>${icon('fb', 14)} FB</label>
-      <label class="pf ig ${pf.includes('instagram') && !igDisabled ? 'on' : ''} ${igDisabled ? 'off' : ''}" title="${igDisabled ? 'আগে Instagram সংযুক্ত করুন' : ''}"><input type="checkbox" data-pf="instagram" ${pf.includes('instagram') ? 'checked' : ''} ${igDisabled ? 'disabled' : ''}>${icon('ig', 14)} IG</label></div></td>
+      <label class="pf ig ${pf.includes('instagram') && !igDisabled ? 'on' : ''} ${igDisabled ? 'off' : ''}" title="${igDisabled ? 'আগে Instagram সংযুক্ত করুন' : ''}"><input type="checkbox" data-pf="instagram" ${pf.includes('instagram') ? 'checked' : ''} ${igDisabled ? 'disabled' : ''}>${icon('ig', 14)} IG</label>
+      <label class="pf th ${pf.includes('threads') && thOn(a) ? 'on' : ''} ${thOn(a) ? '' : 'off'}" title="${thOn(a) ? '' : 'আগে Threads Connect করুন'}"><input type="checkbox" data-pf="threads" ${pf.includes('threads') ? 'checked' : ''} ${thOn(a) ? '' : 'disabled'}>${icon('threads', 14)} TH</label>
+      <label class="pf pin ${pf.includes('pinterest') && piOn(a) ? 'on' : ''} ${piOn(a) ? '' : 'off'}" title="${piOn(a) ? '' : 'আগে Pinterest Connect করুন ও Board বাছুন'}"><input type="checkbox" data-pf="pinterest" ${pf.includes('pinterest') ? 'checked' : ''} ${piOn(a) ? '' : 'disabled'}>${icon('pin', 14)} PIN</label></div></td>
     <td><div class="daychips" title="কোনোটা বাছাই না করলে প্রতিদিন">${DAYS.map((n, d) => `<button type="button" data-day="${d}" class="${days.includes(d) ? 'on' : ''}" title="${n}বার">${n.slice(0, 2)}</button>`).join('')}</div></td>
     <td><div class="row gap-sm"><button class="btn sm" data-run title="এখনই চালান">${icon('play', 14)}</button><button class="btn sm danger" data-del aria-label="মুছুন">${icon('trash', 14)}</button></div></td></tr>`;
 }
@@ -278,7 +290,7 @@ function openGenerator(view) {
       <div class="form-grid"><label class="field">ছবির পোস্ট<input type="number" min="0" max="20" value="3" data-g="image"></label><label class="field">ভিডিও/রিল পোস্ট<input type="number" min="0" max="20" value="1" data-g="video"></label>
         <label class="field">লেখার কার্ড<input type="number" min="0" max="20" value="1" data-g="card"></label><label class="field">ট্রেন্ডিং পোস্ট<input type="number" min="0" max="20" value="0" data-g="trend"></label><label class="field">AI ডিজাইন ছবি<input type="number" min="0" max="20" value="0" data-g="ai_image"></label>
         <label class="field">প্রথম পোস্ট<input type="time" value="09:00" data-g="start"></label><label class="field">শেষ পোস্ট<input type="time" value="22:00" data-g="end"></label></div>
-      <div class="row wrap" style="margin-top:14px"><b>কোথায়:</b><label class="row gap-sm"><input type="checkbox" data-g="fb" checked> Facebook</label><label class="row gap-sm"><input type="checkbox" data-g="ig" ${igOn(a) ? 'checked' : 'disabled'}> Instagram ${igOn(a) ? '' : '<span class="small faint">(সংযুক্ত নয়)</span>'}</label></div>
+      <div class="row wrap" style="margin-top:14px"><b>কোথায়:</b><label class="row gap-sm"><input type="checkbox" data-g="fb" checked> Facebook</label><label class="row gap-sm"><input type="checkbox" data-g="ig" ${igOn(a) ? 'checked' : 'disabled'}> Instagram ${igOn(a) ? '' : '<span class="small faint">(সংযুক্ত নয়)</span>'}</label><label class="row gap-sm"><input type="checkbox" data-g="th" ${thOn(a) ? 'checked' : 'disabled'}> Threads ${thOn(a) ? '' : '<span class="small faint">(সংযুক্ত নয়)</span>'}</label><label class="row gap-sm"><input type="checkbox" data-g="pin" ${piOn(a) ? 'checked' : 'disabled'}> Pinterest ${piOn(a) ? '' : '<span class="small faint">(সংযুক্ত নয়)</span>'}</label></div>
       <div class="notice warn" style="margin-top:14px">${icon('alert', 18)}<div class="small">এতে বর্তমান সময়সূচি <b>মুছে নতুনটা বসবে</b> (সংরক্ষণ চাপার আগে বাতিল করা যাবে)।</div></div>
       <div class="small muted" style="margin-top:10px" id="genPreview"></div>`,
     foot: '<button class="btn" data-close>বাতিল</button><button class="btn primary" data-apply>প্ল্যান বানান</button>',
@@ -286,8 +298,8 @@ function openGenerator(view) {
       const val = () => {
         const g = (k) => $(`[data-g="${k}"]`, root);
         const n = (k) => Math.max(0, Math.min(20, parseInt(g(k).value || '0', 10) || 0));
-        const platforms = ['facebook', ...(g('ig').checked ? ['instagram'] : [])]; if (!g('fb').checked) platforms.shift();
-        return { image: n('image'), video: n('video'), card: n('card'), trend: n('trend'), ai_image: n('ai_image'), start: g('start').value || '09:00', end: g('end').value || '22:00', platforms: platforms.length ? platforms : ['facebook'] };
+        const platforms = [...(g('fb').checked ? ['facebook'] : []), ...(g('ig').checked ? ['instagram'] : []), ...(g('th').checked ? ['threads'] : []), ...(g('pin').checked ? ['pinterest'] : [])];
+        return { image: n('image'), video: n('video'), card: n('card'), trend: n('trend'), ai_image: n('ai_image'), start: g('start').value || '09:00', end: g('end').value || '22:00', platforms: platforms.length ? platforms : platformsFor(a) };
       };
       const prev = () => { const v = val(); const t = v.image + v.video + v.card + v.trend + v.ai_image; $('#genPreview', root).innerHTML = `মোট <b>${bn(t)}টা</b> পোস্ট · ছবি ${bn(v.image * 30)}টা আর ভিডিও ${bn(v.video * 30)}টা থাকলে ৩০ দিন চলবে।`; };
       $$('[data-g]', root).forEach((el) => el.addEventListener('input', prev)); prev();

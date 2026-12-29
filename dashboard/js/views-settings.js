@@ -22,6 +22,11 @@ export function renderSettings(view) {
         <div class="form-grid"><label class="field">Facebook App ID<input type="text" id="fbAppId" value="${esc(g.fbAppId || '')}" placeholder="1234567890123456"></label>
           <label class="field">Configuration ID <span class="hint">শুধু Meta "Facebook Login for Business" দেখালে (না থাকলে ফাঁকা রাখুন)</span><input type="text" id="fbConfigId" value="${esc(g.fbConfigId || '')}"></label></div>
         <div><button class="btn primary" id="saveFb">${icon('check', 18)} সংরক্ষণ</button></div></div>
+      <div class="card card-pad stack"><div class="row"><div class="avatar" style="background:linear-gradient(135deg,#111,#e60023)">${icon('link', 22)}</div><div class="grow"><div class="section-title">Threads ও Pinterest (Connect বাটনের জন্য)</div><div class="small muted">দুই সাইটের ডেভেলপার অ্যাপের App ID এখানে বসান। (App Secret এখানে নয় — সেটা শুধু Vercel-এ যায়। ধাপগুলো সেটআপ গাইডের ১১ ও ১২ নম্বর পর্বে।)</div></div></div>
+        <div class="form-grid"><label class="field">Threads App ID<span class="hint">Meta অ্যাপের Threads use case-এর "Threads app ID" (মূল App ID নয়)</span><input type="text" id="thAppId" value="${esc(g.threadsAppId || '')}" placeholder="1234567890123456"></label>
+          <label class="field">Pinterest App ID<input type="text" id="pinAppId" value="${esc(g.pinterestAppId || '')}" placeholder="1234567"></label></div>
+        <label class="field">Redirect URI — দুই অ্যাপেই হুবহু এটা বসাতে হবে<div class="input-row"><input type="text" readonly value="${esc(location.origin + '/oauth-callback')}" class="mono"><button class="btn" type="button" id="cpRedir">${icon('copy', 16)} কপি</button></div></label>
+        <div><button class="btn primary" id="saveSoc">${icon('check', 18)} সংরক্ষণ</button></div></div>
       <div class="card card-pad stack"><div class="row"><div class="avatar" style="background:var(--ok)">${icon('shield', 22)}</div><div class="grow"><div class="section-title">নিরাপত্তা — আপনার Admin UID</div><div class="small muted">এটা Firestore rules-এ বসাতে হয়, যাতে শুধু আপনিই ডেটা পড়তে পারেন (গাইডের ধাপ ১.৫)।</div></div></div>
         <div class="input-row"><input type="text" readonly value="${esc(uidText)}" class="mono"><button class="btn" id="cpUid">${icon('copy', 16)} কপি</button></div></div>
       <div class="card card-pad stack"><div class="section-title">পোস্টার টেস্ট</div><div class="small muted">সব Page-এর জন্য একটা "টেস্ট রান" চালু করে — কিছু পোস্ট করবে না। শুধু বানাবে ও "পোস্ট লগ"-এ দেখাবে। (যে স্লটের সময় এখন নয়, সেগুলো এতে আসবে না — নির্দিষ্ট পোস্ট টেস্ট করতে প্ল্যান পেজের ▶ বোতাম চাপুন।)</div>
@@ -60,6 +65,8 @@ export function renderSettings(view) {
   $('#saveKey', view).onclick = async () => { const v = $('#gKey', view).value.trim(); if (!v) { toast('key বসান', 'bad'); return; } try { await saveSettings({ geminiKey: v }); $('#gKey', view).value = ''; toast('Gemini key সংরক্ষিত ✓', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
   const del = $('#delKey', view); if (del) del.onclick = async () => { try { await saveSettings({ geminiKey: '' }); toast('মুছে ফেলা হয়েছে', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
   $('#cpUid', view).onclick = () => copyText(uidText);
+  $('#cpRedir', view).onclick = () => copyText(location.origin + '/oauth-callback');
+  $('#saveSoc', view).onclick = async () => { try { await saveSettings({ threadsAppId: $('#thAppId', view).value.trim(), pinterestAppId: $('#pinAppId', view).value.trim() }); toast('সংরক্ষিত ✓', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
   $('#saveFb', view).onclick = async () => { try { await saveSettings({ fbAppId: $('#fbAppId', view).value.trim(), fbConfigId: $('#fbConfigId', view).value.trim() }); toast('Facebook সেটিং সংরক্ষিত ✓', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
   $('#testRun', view).onclick = async () => {
     if (!githubReady()) { toast('আগে GitHub সংযোগ বসান', 'bad'); return; }

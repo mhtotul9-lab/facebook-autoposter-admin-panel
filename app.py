@@ -59,6 +59,8 @@ ALL_SLOTS = SLOTS + EXTRA_SLOTS
 
 BRAND_BN = os.getenv("BRAND_NAME_BN", "𝕵𝖔𝖑𝖗𝖆𝖘𝖎")
 PAGE_ID = os.getenv("FACEBOOK_PAGE_ID", "").strip()
+THREADS_ACCOUNT: dict = {}    # set per account by runner.apply_account(): {"token","userId"}
+PINTEREST_ACCOUNT: dict = {}  # {"token","boardId","link"}
 SYSTEM_USER_TOKEN = os.getenv("META_SYSTEM_USER_TOKEN", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "").strip() or "gemini-3.1-flash-lite-image"
@@ -898,12 +900,36 @@ def run_site(site: str, post: dict, settings: dict, state: dict) -> str:
         parked = P.fb_publish_photo(token, PAGE_ID, instagram_image(post["image"]), "", published=False)
         return f"photo id {P.ig_publish_image(token, ig_id, P.fb_photo_url(token, parked), post['caption'])}"
 
+    if site == "threads":
+        token = str(THREADS_ACCOUNT.get("token") or "").strip()
+        user_id = str(THREADS_ACCOUNT.get("userId") or "").strip()
+        if not token or not user_id:
+            raise RuntimeError("Threads সংযুক্ত নেই (Token বা User ID নেই)।")
+        text = post["caption"]
+        if post["video"]:
+            url = public_raw_url(post["video"]) or P.upload_temp_file(post["video"])
+            return f"video post {P.threads_publish(token, user_id, text, video_url=url)}"
+        if post.get("image"):
+            image = instagram_image(post["image"])
+            url = ""
+            if PAGE_ID and SYSTEM_USER_TOKEN:  # a Facebook Page is linked: park the picture there (same trick as Instagram)
+                try:
+                    if "page_token" not in state:
+                        state["page_token"] = P.get_page_access_token(PAGE_ID, SYSTEM_USER_TOKEN)
+                    parked = P.fb_publish_photo(state["page_token"], PAGE_ID, image, "", published=False)
+                    url = P.fb_photo_url(state["page_token"], parked)
+                except Exception as exc:
+                    print(f"(Facebook parking failed, using a temporary link instead: {type(exc).__name__})")
+            url = url or P.upload_temp_file(image)
+            return f"picture post {P.threads_publish(token, user_id, text, image_url=url)}"
+        return f"text post {P.threads_publish(token, user_id, text)}"
+
     if site == "pinterest":
-        token = os.getenv("PINTEREST_ACCESS_TOKEN", "").strip()
-        board = os.getenv("PINTEREST_BOARD_ID", "").strip() or str(settings["pinterest"].get("board_id", "")).strip()
-        link = os.getenv("PINTEREST_LINK", "").strip() or str(settings["pinterest"].get("link", "")).strip()
+        token = str(PINTEREST_ACCOUNT.get("token") or "").strip()
+        board = str(PINTEREST_ACCOUNT.get("boardId") or "").strip()
+        link = str(PINTEREST_ACCOUNT.get("link") or "").strip()
         if not token or not board:
-            raise RuntimeError("PINTEREST_ACCESS_TOKEN and PINTEREST_BOARD_ID must be set.")
+            raise RuntimeError("Pinterest সংযুক্ত নেই বা Board বাছাই করা হয়নি।")
         if post["video"]:
             cover = video_cover(post["video"], post["info"])
             return f"video pin {P.pinterest_video_pin(token, board, post['video'], cover, pin_title(post), post['caption'], link)}"
@@ -929,6 +955,9 @@ def dry_run_site(site: str, post: dict, settings: dict) -> str:
         if post["video"]:
             return f"would post an Instagram Reel ({post['video'].name})"
         return f"would post an Instagram photo ({instagram_image(post['image']).name})"
+    if site == "threads":
+        kind = "video" if post["video"] else ("picture" if post.get("image") else "text")
+        return f"would post a Threads {kind} post ({min(len(post['caption']), 500)} characters)"
     if site == "pinterest":
         title = pin_title(post)
         if post["video"]:

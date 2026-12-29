@@ -307,3 +307,97 @@ def pinterest_video_pin(token: str, board_id: str, video: Path, cover_jpeg: Path
     if link:
         body["link"] = link
     return _create_pin(token, body)
+
+
+# ======================================================================================
+# Threads (official Threads API, graph.threads.net)
+# ======================================================================================
+
+THREADS_API = os.getenv("THREADS_API_BASE", "https://graph.threads.net/v1.0").rstrip("/")
+THREADS_TEXT_LIMIT = 500
+
+
+def threads_trim(text: str, limit: int = THREADS_TEXT_LIMIT) -> str:
+    """Threads allows 500 characters. Cut at a word edge so a hashtag or link is never sliced in half."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    space = max(cut.rfind(" "), cut.rfind("\n"))
+    return (cut[:space] if space > limit * 0.6 else cut).rstrip()
+
+
+def upload_temp_file(path: Path, hours: int = 72) -> str:
+    """Free temporary public link for a local file (Threads must download pictures/videos from a public URL)."""
+    hours = 72 if hours not in (1, 12, 24, 72) else hours
+    with path.open("rb") as handle:
+        response = requests.post("https://litterbox.catbox.moe/resources/internals/api.php",
+                                 data={"reqtype": "fileupload", "time": f"{hours}h"},
+                                 files={"fileToUpload": (path.name, handle)}, timeout=900)
+    url = response.text.strip()
+    if not response.ok or not url.startswith("http"):
+        raise PostError(f"Temporary file upload failed (HTTP {response.status_code}): {url[:200]}")
+    return url
+
+
+def _threads_wait(token: str, container_id: str, seconds: int) -> None:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        response = requests.get(f"{THREADS_API}/{container_id}", timeout=30,
+                                params={"fields": "status,error_message", "access_token": token})
+        data = _payload(response)
+        status = data.get("status")
+        if status in ("FINISHED", "PUBLISHED"):
+            return
+        if status in ("ERROR", "EXPIRED"):
+            raise PostError(f"Threads could not process the media: {data.get('error_message') or status}")
+        time.sleep(4)
+    raise PostError("Threads is still processing the media; giving up for this run.")
+
+
+def threads_publish(token: str, user_id: str, text: str, image_url: str = "", video_url: str = "") -> str:
+    """Creates a Threads post (text, picture or video) and publishes it. Returns the post id."""
+    if not token or not user_id:
+        raise PostError("Threads token or user id is missing.")
+    body = {"access_token": token, "text": threads_trim(text)}
+    if video_url:
+        body.update(media_type="VIDEO", video_url=video_url)
+    elif image_url:
+        body.update(media_type="IMAGE", image_url=image_url)
+    else:
+        body.update(media_type="TEXT")
+    created = _check(requests.post(f"{THREADS_API}/{user_id}/threads", data=body, timeout=60), "Threads container")
+    container = str(created.get("id", ""))
+    if not container:
+        raise PostError(f"Threads gave no container id: {created}")
+    _threads_wait(token, container, 480 if video_url else 90)
+    last: PostError | None = None
+    for attempt in range(3):
+        response = requests.post(f"{THREADS_API}/{user_id}/threads_publish", timeout=60,
+                                 data={"creation_id": container, "access_token": token})
+        try:
+            return str(_check(response, "Threads publish").get("id", ""))
+        except PostError as exc:
+            last = exc
+            if response.status_code in (400, 401, 403):
+                break
+            time.sleep(8 * (attempt + 1))
+    assert last is not None
+    raise last
+
+
+def threads_refresh(token: str) -> dict:
+    """Renews a long-lived Threads token (valid 60 days). Needs no app secret."""
+    data = _check(requests.get("https://graph.threads.net/refresh_access_token", timeout=30,
+                               params={"grant_type": "th_refresh_token", "access_token": token}), "Threads token refresh")
+    return {"token": data["access_token"], "expiresIn": int(data.get("expires_in") or 5184000)}
+
+
+def pinterest_refresh(app_id: str, app_secret: str, refresh_token: str) -> dict:
+    raw = base64.b64encode(f"{app_id}:{app_secret}".encode()).decode()
+    data = _check(requests.post(f"{PINTEREST_API}/oauth/token", timeout=30,
+                                headers={"Authorization": f"Basic {raw}", "Content-Type": "application/x-www-form-urlencoded"},
+                                data={"grant_type": "refresh_token", "refresh_token": refresh_token}),
+                  "Pinterest token refresh")
+    return {"token": data["access_token"], "refreshToken": data.get("refresh_token") or refresh_token,
+            "expiresIn": int(data.get("expires_in") or 2592000)}

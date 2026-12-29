@@ -41,6 +41,17 @@ class LocalStore:
     def list_accounts(self) -> dict:
         return json.loads(json.dumps(self.data["accounts"]))
 
+    def patch_account(self, account_id: str, fields: dict) -> None:
+        """Merges `fields` (nested dicts) into the account, e.g. renewed tokens."""
+        def merge(dst, src):
+            for k, v in src.items():
+                if isinstance(v, dict) and isinstance(dst.get(k), dict):
+                    merge(dst[k], v)
+                else:
+                    dst[k] = v
+        merge(self.data["accounts"].setdefault(account_id, {}), fields)
+        self._save()
+
     def get_state(self, account_id: str) -> dict:
         return json.loads(json.dumps(self.data["state"].get(account_id, {})))
 
@@ -71,6 +82,9 @@ class FirestoreStore:
 
     def list_accounts(self) -> dict:
         return {doc.id: (doc.to_dict() or {}) for doc in self.db.collection("accounts").stream()}
+
+    def patch_account(self, account_id: str, fields: dict) -> None:
+        self.db.collection("accounts").document(account_id).set(fields, merge=True)
 
     def get_state(self, account_id: str) -> dict:
         snap = self.db.collection("state").document(account_id).get()

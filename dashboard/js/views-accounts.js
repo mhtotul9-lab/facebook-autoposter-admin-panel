@@ -34,6 +34,8 @@ function accountCard(id, a) {
   const fb = a.facebook || {}; const ig = a.instagram || {};
   const c = slotCounts(a.slots); const issues = accountIssues(a);
   const igOk = ig.enabled && (ig.userId || ig.username);
+  const th = a.threads || {}; const pi = a.pinterest || {};
+  const thOk = !!(th.enabled && th.token); const piOk = !!(pi.enabled && pi.token && pi.boardId);
   return `<article class="card acct" data-id="${esc(id)}">
     <div class="row">
       <div class="avatar">${initial(a)}</div>
@@ -41,8 +43,10 @@ function accountCard(id, a) {
       <label class="switch" title="চালু/বন্ধ"><input type="checkbox" data-action="toggle" ${a.enabled !== false ? 'checked' : ''}><i></i></label>
     </div>
     <div class="statusline">
-      <span class="badge ${fb.token && fb.pageId ? (fb.verifiedAt ? 'b-ok' : 'b-info') : 'b-bad'}">${icon('fb', 14)} Facebook ${fb.token && fb.pageId ? (fb.verifiedAt ? 'যাচাই হয়েছে' : 'বসানো আছে') : 'সংযুক্ত নয়'}</span>
+      <span class="badge ${fb.token && fb.pageId ? (fb.verifiedAt ? 'b-ok' : 'b-info') : (thOk || piOk ? 'b-mute' : 'b-bad')}">${icon('fb', 14)} Facebook ${fb.token && fb.pageId ? (fb.verifiedAt ? 'যাচাই হয়েছে' : 'বসানো আছে') : 'সংযুক্ত নয়'}</span>
       <span class="badge ${igOk ? 'b-ok' : 'b-mute'}">${icon('ig', 14)} Instagram ${igOk ? esc(ig.username ? '@' + ig.username : 'সংযুক্ত') : 'বন্ধ'}</span>
+      <span class="badge ${thOk ? 'b-ok' : 'b-mute'}">${icon('threads', 14)} Threads ${thOk ? esc(th.username ? '@' + th.username : 'সংযুক্ত') : 'বন্ধ'}</span>
+      <span class="badge ${piOk ? 'b-ok' : 'b-mute'}">${icon('pin', 14)} Pinterest ${piOk ? esc(pi.username ? '@' + pi.username : 'সংযুক্ত') : (pi.enabled && pi.token ? 'Board বাছুন' : 'বন্ধ')}</span>
     </div>
     <dl class="kv">
       <dt>দিনে পোস্ট</dt><dd><b>${bn(c.total)}টা</b> <span class="muted small">(ছবি ${bn(c.image)} · ভিডিও ${bn(c.video)} · কার্ড ${bn(c.card)} · AI ছবি ${bn(c.ai_image)} · ট্রেন্ড ${bn(c.trend)})</span></dd>

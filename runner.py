@@ -19,7 +19,7 @@ import re
 import sys
 import traceback
 import zlib
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -35,7 +35,9 @@ from store import now_iso, open_store
 HERE = Path(__file__).resolve().parent
 GRACE_MINUTES = 180     # a slot is still posted up to 3 hours late (GitHub's own timer is often late or skips runs)
 MAX_ATTEMPTS = 3        # a post that keeps failing is tried 3 times, then given up for the day
-SITES = ("facebook", "instagram")
+SITES = ("facebook", "instagram", "threads", "pinterest")
+TH_REFRESH_DAYS = 20   # renew a Threads token when fewer days than this are left (it lasts 60 days)
+PIN_REFRESH_DAYS = 10  # same for Pinterest (needs PINTEREST_APP_ID/PINTEREST_APP_SECRET GitHub secrets)
 KINDS = ("image", "video", "card", "trend", "ai_image")
 HISTORY_KEEP = 80       # remembered post ideas per page (so the AI never repeats itself)
 DRIVE_USED_KEEP = 3000  # remembered Drive file ids per page
@@ -433,6 +435,11 @@ def apply_account(account_id: str, account: dict, global_settings: dict) -> dict
     app.BRAND_BN = brand
     app.PUBLISHED_DIR = account_dir(account_id, account) / "published"
     os.environ["INSTAGRAM_USER_ID"] = str(ig.get("userId") or "").strip()
+    th = account.get("threads") or {}
+    pi = account.get("pinterest") or {}
+    app.THREADS_ACCOUNT = {"token": str(th.get("token") or "").strip(), "userId": str(th.get("userId") or "").strip()}
+    app.PINTEREST_ACCOUNT = {"token": str(pi.get("token") or "").strip(), "boardId": str(pi.get("boardId") or "").strip(),
+                             "link": str(pi.get("link") or "").strip()}
     ai_caption.BRAND = brand
     ai_caption.NICHE = f"a Facebook page about: {ai_content.niche_text(account)}"
     ai_caption.KEY = str(global_settings.get("geminiKey") or os.getenv("CAPTION_AI_KEY", "")).strip()
@@ -443,18 +450,87 @@ def apply_account(account_id: str, account: dict, global_settings: dict) -> dict
             "pinterest": {}, "platforms": {}}
 
 
+def fb_ready(account: dict) -> bool:
+    fb = account.get("facebook") or {}
+    return bool(str(fb.get("pageId") or "").strip() and str(fb.get("token") or "").strip())
+
+
+def threads_ready(account: dict) -> bool:
+    th = account.get("threads") or {}
+    return bool(th.get("enabled") and str(th.get("token") or "").strip() and str(th.get("userId") or "").strip())
+
+
+def pinterest_ready(account: dict) -> bool:
+    pi = account.get("pinterest") or {}
+    return bool(pi.get("enabled") and str(pi.get("token") or "").strip() and str(pi.get("boardId") or "").strip())
+
+
 def sites_for(account: dict, slot: dict) -> list[str]:
+    """Sites this slot will post to: asked for in the slot AND really connected on the account."""
     wanted = slot.get("platforms") or ["facebook"]
     chosen = []
     for site in SITES:
         if site not in wanted:
             continue
-        if site == "facebook" and (account.get("facebook") or {}).get("enabled", True) is False:
+        if site == "facebook" and ((account.get("facebook") or {}).get("enabled", True) is False or not fb_ready(account)):
             continue
-        if site == "instagram" and not (account.get("instagram") or {}).get("enabled"):
+        if site == "instagram" and not ((account.get("instagram") or {}).get("enabled") and fb_ready(account)):
+            continue
+        if site == "threads" and not threads_ready(account):
+            continue
+        if site == "pinterest" and not pinterest_ready(account):
             continue
         chosen.append(site)
     return chosen
+
+
+def _in_days(seconds: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def _days_left(iso: str) -> float | None:
+    try:
+        when = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return (when - datetime.now(timezone.utc)).total_seconds() / 86400
+    except Exception:
+        return None
+
+
+def refresh_social_tokens(store, account_id: str, account: dict, args) -> None:
+    """Threads (60 days) and Pinterest (30 days) tokens expire; renew them before that so posting never stops."""
+    if args.dry_run:
+        return
+    th = account.get("threads") or {}
+    if th.get("enabled") and th.get("token"):
+        left = _days_left(th.get("expiresAt")) if th.get("expiresAt") else None
+        if left is not None and left < TH_REFRESH_DAYS:
+            try:
+                new = P.threads_refresh(str(th["token"]))
+                fields = {"threads": {"token": new["token"], "expiresAt": _in_days(new["expiresIn"])}}
+                store.patch_account(account_id, fields)
+                account["threads"] = {**th, **fields["threads"]}
+                print(f"[{account_id}] Threads token renewed")
+            except Exception as exc:
+                print(f"[{account_id}] Threads token renewal failed: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
+    pi = account.get("pinterest") or {}
+    if pi.get("enabled") and pi.get("token"):
+        left = _days_left(pi.get("expiresAt")) if pi.get("expiresAt") else None
+        if left is not None and left < PIN_REFRESH_DAYS:
+            app_id, app_secret = os.getenv("PINTEREST_APP_ID", "").strip(), os.getenv("PINTEREST_APP_SECRET", "").strip()
+            if not (app_id and app_secret and pi.get("refreshToken")):
+                print(f"[{account_id}] Pinterest token expires in {left:.0f} days — open the dashboard (it renews it) "
+                      f"or add PINTEREST_APP_ID / PINTEREST_APP_SECRET GitHub secrets", file=sys.stderr)
+                return
+            try:
+                new = P.pinterest_refresh(app_id, app_secret, str(pi["refreshToken"]))
+                fields = {"pinterest": {"token": new["token"], "refreshToken": new["refreshToken"], "expiresAt": _in_days(new["expiresIn"])}}
+                store.patch_account(account_id, fields)
+                account["pinterest"] = {**pi, **fields["pinterest"]}
+                print(f"[{account_id}] Pinterest token renewed")
+            except Exception as exc:
+                print(f"[{account_id}] Pinterest token renewal failed: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
 
 
 def process_slot(store, account_id: str, account: dict, slot: dict, now: datetime, state: dict, settings: dict,
@@ -469,13 +545,13 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
 
     sites = sites_for(account, slot)
     if not sites:
-        store.add_log({**base_log, "status": "skipped", "message": "এই পোস্টে কোনো সক্রিয় প্ল্যাটফর্ম নেই (Facebook/Instagram বন্ধ বা সংযুক্ত নয়)।"})
+        wanted = slot.get("platforms") or ["facebook"]
+        if "facebook" in wanted and len(wanted) == 1 and not fb_ready(account) and (account.get("facebook") or {}).get("enabled", True) is not False:
+            store.add_log({**base_log, "status": "failed", "message": "Page ID বা Token বসানো নেই। অ্যাকাউন্ট সেটিংসে গিয়ে বসান।"})
+            state["done"][sid] = "failed"
+            return
+        store.add_log({**base_log, "status": "skipped", "message": "এই পোস্টে কোনো সক্রিয় প্ল্যাটফর্ম নেই (বন্ধ বা সংযুক্ত নয়)।"})
         state["done"][sid] = "skipped"
-        return
-    fb = account.get("facebook") or {}
-    if not str(fb.get("pageId") or "").strip() or not str(fb.get("token") or "").strip():
-        store.add_log({**base_log, "status": "failed", "message": "Page ID বা Token বসানো নেই। অ্যাকাউন্ট সেটিংসে গিয়ে বসান।"})
-        state["done"][sid] = "failed"
         return
 
     try:
@@ -602,7 +678,10 @@ def main() -> int:
             print(f"[{account.get('name') or account_id}] nothing due at {now:%H:%M}")
             continue
         fb = account.get("facebook") or {}
-        secrets = [str(fb.get("token") or ""), str(settings.get("geminiKey") or ""), os.getenv("CAPTION_AI_KEY", "")]
+        refresh_social_tokens(store, account_id, account, args)
+        th, pi = account.get("threads") or {}, account.get("pinterest") or {}
+        secrets = [str(fb.get("token") or ""), str(th.get("token") or ""), str(pi.get("token") or ""), str(pi.get("refreshToken") or ""),
+                   str(settings.get("geminiKey") or ""), os.getenv("CAPTION_AI_KEY", ""), os.getenv("PINTEREST_APP_SECRET", "")]
         for slot in slots:
             try:
                 process_slot(store, account_id, account, slot, now, state, settings, args, secrets, media_state)
