@@ -188,6 +188,10 @@ def card_post(account: dict, account_id: str, state: dict, out_base: Path, tags:
             return {"kind": "card", "image": image, "video": None, "info": {}, "caption": f"{data['c']}\n\n{line}".strip(),
                     "how": f"AI কার্ড ({ai_content.category_info(account)['bn']}): {data['topic']}", "headline": " ".join(data["h"].split()),
                     "notice": notice, "idea": data["topic"]}
+        if ai_content.CURRENT_TOPIC and not custom:  # a picture about the topic is better than a text card with only its name
+            post = ai_image_post(account, account_id, state, out_base, tags, notice, allow_template=True)
+            if post:
+                return post
         notice = notice or "AI লেখা পাওয়া যায়নি (Gemini key নেই বা ফ্রি কোটা শেষ) — বিকল্প লেখা ব্যবহার হয়েছে।"
         if not custom:
             item = ai_content.fallback_card(account, number)
@@ -215,13 +219,17 @@ def card_post(account: dict, account_id: str, state: dict, out_base: Path, tags:
             "headline": " ".join(item["h"].split()), "notice": notice}
 
 
-def ai_image_post(account: dict, account_id: str, state: dict, out_base: Path, tags: str, notice: str = "") -> dict | None:
+def ai_image_post(account: dict, account_id: str, state: dict, out_base: Path, tags: str, notice: str = "",
+                  allow_template: bool = False) -> dict | None:
     """A unique AI-designed picture for the page's category (None when the AI services are unavailable)."""
     brand = str(account.get("brandName") or account.get("name") or account_id)
     counters = state.setdefault("counters", {})
     number = int(counters.get("aiimg", 0))
     counters["aiimg"] = number + 1
     idea = ai_content.image_idea(account, brand, history(state), number)
+    if not idea and allow_template and ai_content.CURRENT_TOPIC:  # no AI text: still a picture about the chosen topic
+        idea = ai_content.template_image_idea(account, number)
+        notice = notice or "AI লেখা পাওয়া যায়নি — বিষয়ের ওপর ছবি বানিয়ে সাধারণ ক্যাপশন দেওয়া হয়েছে।"
     if not idea:
         return None
     seed = int.from_bytes(os.urandom(3), "big")
@@ -355,7 +363,7 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
                          "কোনো নিরাপদ ট্রেন্ডিং টপিক পাওয়া যায়নি (বা Gemini key নেই) — সাধারণ কার্ড হয়েছে।")
 
     if kind == "ai_image":
-        post = ai_image_post(account, account_id, state, out_base, tags)
+        post = ai_image_post(account, account_id, state, out_base, tags, allow_template=True)
         if post:
             return post
         if when_empty == "skip":
@@ -387,6 +395,11 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
             if when_empty == "skip":
                 return None
             what = "ভিডিও" if is_video else "ছবি"
+            if ai_content.CURRENT_TOPIC:  # no files left: a fresh AI picture about the page's topic (not a text card)
+                post = ai_image_post(account, account_id, state, out_base, tags,
+                                     (note + " " if note else "") + f"কোনো {what} বাকি নেই — বিষয়ের ওপর AI ছবি পোস্ট হয়েছে। আরও ফাইল দিন!", allow_template=True)
+                if post:
+                    return post
             return card_post(account, account_id, state, out_base, tags,
                              (note + " " if note else "") + f"কোনো {what} বাকি নেই — কার্ড পোস্ট হয়েছে। আরও ফাইল দিন!")
         source = files[0]

@@ -364,23 +364,14 @@ def _gemini_json(prompt: str, image: Path | None = None) -> dict | None:
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=85)
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode("ascii")}})
-    headers = {"x-goog-api-key": ai_caption.KEY, "Content-Type": "application/json"}
     config = {"temperature": 1.0, "maxOutputTokens": 1200, "responseMimeType": "application/json"}
-    models = list(dict.fromkeys([ai_caption.MODEL, "gemini-2.5-flash-lite", "gemini-2.0-flash"]))  # free quota is per model
-    response = None
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        body = {"contents": [{"parts": parts}], "generationConfig": dict(config)}
-        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
-        response = requests.post(url, headers=headers, json=body, timeout=90)
-        if response.status_code == 400:
-            body["generationConfig"] = config
-            response = requests.post(url, headers=headers, json=body, timeout=90)
-        if response.status_code in (429, 500, 503, 404):  # quota used up / busy / unknown model -> next model
-            LAST_AI_ERROR["msg"] = f"Gemini {model}: HTTP {response.status_code}"
-            continue
-        break
-    response.raise_for_status()
+    body = {"contents": [{"parts": parts}], "generationConfig": dict(config)}
+    body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+    try:
+        response = ai_caption.generate(body, timeout=90)
+    except Exception as exc:
+        LAST_AI_ERROR["msg"] = str(exc)[:200]
+        raise
     LAST_AI_ERROR["msg"] = ""
     text = "".join(p.get("text", "") for p in response.json()["candidates"][0]["content"]["parts"]).strip()
     text = re.sub(r"^```(?:json)?|```$", "", text).strip()
@@ -472,19 +463,70 @@ def media_caption(account: dict, brand: str, preview: Path | None, hint: str, is
     return {"caption": caption, "tags": clean_tags(data.get("tags"))}
 
 
+STYLE_POOL = [
+    "candid realistic photograph, natural light", "cinematic wide shot, golden hour", "vibrant flat illustration, bold colours",
+    "dramatic low-angle action shot, sharp motion", "macro close-up with shallow depth of field", "retro vintage poster artwork, no lettering",
+    "clean minimalist composition on a soft pastel background", "bright 3D rendered scene, playful and glossy", "watercolor painting, soft edges",
+    "moody evening photograph, deep shadows and warm highlights", "top-down flat-lay arrangement, tidy and colourful",
+    "bold graphic collage, layered shapes", "documentary-style street photograph", "dreamy soft-focus photograph, pastel tones",
+    "high-contrast black-and-white photograph with one colour accent", "isometric illustration, detailed miniature scene",
+]
+SUBJECT_ANGLES = ["the main subject doing something characteristic", "a close detail of its most recognisable part", "the surrounding place or setting",
+                  "the tools / equipment / ingredients involved", "a group of people enjoying it together", "a dramatic key moment",
+                  "a calm quiet moment before or after", "a creative symbolic scene about it", "a beginner learning or trying it",
+                  "a celebration or achievement related to it"]
+_IDEA_TEMPLATES = {
+    "bn": ["{t} নিয়ে আপনার ভাবনা কী? কমেন্টে জানান 👇", "আজকের ছবির বিষয়: {t} ✨\nএটা কেমন লাগল? কমেন্টে লিখুন 💬",
+           "{t} — আপনার সবচেয়ে প্রিয় অংশ কোনটা? 👇", "{t} ভালোবাসেন? তাহলে এই পোস্টে একটা ❤️ দিন আর আপনার মতামত লিখুন!",
+           "এই ছবিটা দেখে {t} এর কথা মনে পড়ল! আপনার কী মনে হয়? 🤔", "{t} নিয়ে নতুন কিছু জানতে চান? কমেন্টে আপনার প্রশ্ন লিখুন 💡"],
+    "en": ["What do you think about {t}? Tell us below 👇", "Today's picture: {t} ✨\nHow does it look to you? Comment below 💬",
+           "{t} — what is your favourite part? 👇", "Love {t}? Drop a ❤️ and share your thoughts!",
+           "This one made us think of {t}! What do you think? 🤔", "Want to know more about {t}? Ask your question in the comments 💡"],
+}
+
+
+def template_image_idea(account: dict, number: int) -> dict | None:
+    """No AI text available: still a picture that is clearly about the chosen topic (the free picture service needs no key)."""
+    if not CURRENT_TOPIC:
+        return None
+    rnd = random.Random(f"{CURRENT_TOPIC['en']}-{number}-{os.urandom(2).hex()}")
+    leaf, main = CURRENT_TOPIC["leaf_en"], CURRENT_TOPIC["main"]
+    style = rnd.choice(STYLE_POOL)
+    angle = rnd.choice(SUBJECT_ANGLES)
+    context = " > ".join(CURRENT_TOPIC["en"].split(" > ")[-3:])
+    prompt = (f"{angle} of: {context}. Topic: {leaf} (field: {main}). Style: {style}. Portrait 4:5, professional, scroll-stopping, original. "
+              "Generic anonymous people are fine when natural, but never a specific real person's likeness or a famous character. "
+              "Absolutely no text, letters, logos or watermarks in the image.")
+    if main.startswith("18+"):
+        prompt += " Tasteful, non-sexual, fully clothed, educational lifestyle imagery only."
+    code = "bn" if language_code(account) == "bn" else "en"
+    label = topic_label(account) or leaf
+    caption = rnd.choice(_IDEA_TEMPLATES[code]).format(t=label)
+    return {"topic": f"{leaf} ({style.split(',')[0]})", "prompt": prompt, "c": caption, "tags": [], "style": style}
+
+
 def image_idea(account: dict, brand: str, history: list[str], number: int) -> dict | None:
     """{'topic','prompt','c','tags'} for a unique AI picture."""
     info = category_info(account)
     lang = language_name(language_code(account))
-    style = info["styles"][number % len(info["styles"])]
+    if CURRENT_TOPIC:  # every post a different look and a different aspect of the topic
+        rnd = random.Random(f"{CURRENT_TOPIC['en']}-{number}-{os.urandom(2).hex()}")
+        style = rnd.choice(STYLE_POOL)
+        angle = rnd.choice(SUBJECT_ANGLES)
+    else:
+        style = info["styles"][number % len(info["styles"])]
+        angle = ""
     prompt = (
         f"You plan one social-media picture + caption for the page '{brand}', {niche_text(account)}.\n"
         f"Today is {date.today():%A, %d %B %Y}. Visual style to use: {style}.\n"
+        + (f"Show this aspect of the topic: {angle}. The picture MUST clearly be about the topic itself "
+           f"(for example for sports: the players/action/equipment/stadium of that sport) - not an abstract or unrelated image.\n" if angle else "")
+        +
         f"Ideas already used (do NOT repeat or paraphrase): {_avoid(history)}\n"
         'Return ONLY JSON: {"topic": "2-6 English words", '
         '"prompt": "a detailed ENGLISH image-generation prompt: one clear subject, composition, lighting, colour palette, mood; '
         'portrait 4:5; professional, scroll-stopping, original; absolutely NO text, letters, logos or watermarks in the image; '
-        'no real people or famous characters", '
+        'generic anonymous people are fine when natural (e.g. a cricketer in action) but never a specific real person or famous character", '
         f'"c": "the Facebook caption in {lang}, 2 to 4 short lines, 1 to 3 emoji, ends with a question", '
         '"tags": ["#tag1", "#tag2", "#tag3", "#tag4"]}\n' + _COMMON_RULES
     )
@@ -527,6 +569,9 @@ def _save_jpeg(raw: bytes, out: Path) -> Path | None:
     return out
 
 
+_IMAGE_MODELS: list[list[str]] = []
+
+
 def _gemini_image(prompt: str, out: Path) -> Path | None:
     if not ai_caption.KEY:
         return None
@@ -534,6 +579,9 @@ def _gemini_image(prompt: str, out: Path) -> Path | None:
     for name in (os.getenv("GEMINI_IMAGE_MODEL", "").strip(), "gemini-2.5-flash-image", "gemini-3.1-flash-lite-image"):
         if name and name not in models:
             models.append(name)
+    if not _IMAGE_MODELS:
+        _IMAGE_MODELS.append(ai_caption.discover_models("image"))  # what this key is really allowed to use
+    models += [m for m in _IMAGE_MODELS[0] if m not in models][:3]
     for model in models:
         try:
             response = requests.post(

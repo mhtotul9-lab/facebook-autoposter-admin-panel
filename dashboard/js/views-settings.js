@@ -39,13 +39,20 @@ export function renderSettings(view) {
     if (!key) { msg.textContent = 'আগে key বসিয়ে সংরক্ষণ করুন'; msg.style.color = 'var(--bad)'; return; }
     msg.textContent = 'পরীক্ষা চলছে…'; msg.style.color = '';
     try {
-      const models = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      const base = 'https://generativelanguage.googleapis.com/v1beta';
+      const lr = await fetch(`${base}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+      if (lr.status === 400 || lr.status === 403) { msg.textContent = '✗ key ভুল বা অনুমোদিত নয় — aistudio.google.com/apikey থেকে নতুন key নিন'; msg.style.color = 'var(--bad)'; return; }
+      if (!lr.ok) { msg.textContent = `✗ সমস্যা (HTTP ${lr.status})`; msg.style.color = 'var(--bad)'; return; }
+      const list = ((await lr.json()).models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace('models/', ''));
+      const pref = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+      const others = list.filter((n) => n.includes('flash') && !/preview|image|tts|live|audio|embedding|exp|thinking|gemma|robotics/.test(n));
+      const tryList = [...pref.filter((n) => list.includes(n)), ...others.filter((n) => !pref.includes(n))].slice(0, 5);
+      if (!tryList.length) { msg.textContent = '✗ এই key-তে কোনো টেক্সট মডেল পাওয়া গেল না'; msg.style.color = 'var(--bad)'; return; }
       let last = '';
-      for (const m of models) {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the single word: ok' }] }] }) });
-        if (r.ok) { msg.textContent = `✓ key ঠিক আছে, AI কাজ করছে (${m})`; msg.style.color = 'var(--ok)'; return; }
-        last = r.status === 429 ? 'আজকের ফ্রি কোটা শেষ (কাল ঠিক হবে)' : (r.status === 400 || r.status === 403) ? 'key ভুল বা অনুমোদিত নয়' : `সমস্যা (HTTP ${r.status})`;
-        if (r.status !== 429 && r.status !== 404) break;
+      for (const m of tryList) {
+        const r = await fetch(`${base}/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the single word: ok' }] }] }) });
+        if (r.ok) { msg.textContent = `✓ key ঠিক আছে, AI কাজ করছে (মডেল: ${m})`; msg.style.color = 'var(--ok)'; return; }
+        last = r.status === 429 ? 'আজকের ফ্রি কোটা শেষ (কাল ঠিক হবে)' : `সমস্যা (HTTP ${r.status})`;
       }
       msg.textContent = `✗ ${last}`; msg.style.color = 'var(--bad)';
     } catch (e) { msg.textContent = '✗ ইন্টারনেট/ব্রাউজার সমস্যা: ' + e.message; msg.style.color = 'var(--bad)'; }
