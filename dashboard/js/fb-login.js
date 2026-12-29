@@ -1,4 +1,5 @@
 // "Facebook দিয়ে Page যোগ করুন": Facebook login popup -> pick Pages -> they are added with a never-expiring token.
+import { mountPicker } from './cattree.js';
 import { $, $$, esc, S, icon, openModal, closeModal, toast, saveAccount, slugify, auth, CATEGORY_GROUPS, LANGUAGES } from './core.js';
 
 const SCOPE = 'pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_metadata,instagram_basic,instagram_content_publish,business_management';
@@ -51,22 +52,24 @@ export async function openFbLogin() {
   } catch (e) { toast(e.message, 'bad'); return; }
   if (!pages.length) { toast('কোনো Page পাওয়া যায়নি। লগইনের সময় Page বাছাই করেছেন? (গাইডের সমস্যা-সমাধান দেখুন)', 'bad'); return; }
   const existing = (pid) => Object.entries(S.accounts).find(([, a]) => String((a.facebook || {}).pageId) === String(pid));
+  const chosenPaths = [];
   const catOpts = CATEGORY_GROUPS.map(([gr, items]) => `<optgroup label="${gr}">${items.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</optgroup>`).join('');
   const langOpts = LANGUAGES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   openModal({
     title: 'Facebook থেকে Page বাছাই করুন',
     body: `<div class="stack"><div class="small muted">যে Page-গুলো যোগ করতে চান টিক দিন। আগে যোগ করা Page টিক দিলে শুধু তার Token নতুন হবে।</div>
-      <div class="form-grid"><label class="field">ক্যাটেগরি (নির্বাচিত সবার জন্য, পরে আলাদা বদলানো যায়)<select id="flCat">${catOpts}</select></label>
+      <div class="form-grid"><div class="field full"><b style="font-size:.9rem">বিষয় / ক্যাটেগরি (নির্বাচিত সব Page-এর জন্য, পরে আলাদা বদলানো যায়)</b><div id="flCatPick"></div></div>
       <label class="field">পোস্টের ভাষা<select id="flLang">${langOpts}</select></label>
       <label class="field full">টার্গেট দেশ (ঐচ্ছিক)<input type="text" id="flCountry" placeholder="Bangladesh"></label></div>
       <div class="stack" style="gap:8px">${pages.map((p, i) => { const ex = existing(p.id); return `<label class="row" style="align-items:flex-start;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><input type="checkbox" data-pg="${i}" ${ex ? '' : 'checked'}><span><b>${esc(p.name)}</b> <span class="small muted">· ID ${esc(p.id)}${p.category ? ` · ${esc(p.category)}` : ''}</span><br>${ex ? '<span class="badge b-info">আগে থেকে আছে — Token নবায়ন হবে</span> ' : '<span class="badge b-ok">নতুন</span> '}${p.igId ? `<span class="badge b-ig">Instagram @${esc(p.igUsername || p.igId)}</span>` : '<span class="badge b-mute">Instagram যুক্ত নেই</span>'}</span></label>`; }).join('')}</div></div>`,
     foot: `<button class="btn" data-close>বাতিল</button><button class="btn primary" id="flSave">${icon('check', 18)} নির্বাচিতগুলো যোগ করুন</button>`,
     onMount: (root) => {
+      const cpHost = $('#flCatPick', root); if (cpHost) mountPicker(cpHost, chosenPaths, () => {});
       $('#flSave', root).onclick = async (e) => {
         const picked = $$('[data-pg]', root).filter((c) => c.checked).map((c) => pages[+c.dataset.pg]);
         if (!picked.length) { toast('অন্তত একটা Page টিক দিন', 'bad'); return; }
         e.target.disabled = true;
-        const cat = $('#flCat', root).value; const lang = $('#flLang', root).value; const country = $('#flCountry', root).value.trim();
+        const lang = $('#flLang', root).value; const country = $('#flCountry', root).value.trim();
         let added = 0; let renewed = 0;
         try {
           for (const p of picked) {
@@ -78,7 +81,7 @@ export async function openFbLogin() {
               await saveAccount(eid, { facebook: { ...(ea.facebook || {}), ...fb }, instagram: { ...(ea.instagram || {}), ...(p.igId ? ig : {}) } }); renewed += 1;
             } else {
               await saveAccount(uniqueId(p.name, p.id), {
-                name: p.name, brandName: p.name, niche: '', country, category: cat, language: lang, timezone: 'Asia/Dhaka', enabled: true,
+                name: p.name, brandName: p.name, niche: '', country, category: 'other', categoryPaths: [...chosenPaths], language: lang, timezone: 'Asia/Dhaka', enabled: true,
                 facebook: fb, instagram: ig, slots: [], cardSource: 'ai', hashtagMode: 'auto', customCards: [], whenEmpty: 'card', afterPublish: 'move', aiCaptions: true, videoFormat: 'auto',
               }); added += 1;
             }

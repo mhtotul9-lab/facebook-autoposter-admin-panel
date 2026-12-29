@@ -145,6 +145,9 @@ def card_label(account: dict) -> str:
     custom = str(account.get("cardBadge") or "").strip()
     if custom:
         return custom
+    label = ai_content.topic_label(account)
+    if label:
+        return label[:28]
     key = str(account.get("category") or "")
     if ai_content.language_code(account) == "bn":
         return ai_content.CATEGORIES.get(key, {}).get("bn", "আজকের কথা").split(" / ")[0]
@@ -314,6 +317,9 @@ def build_post(account_id: str, account: dict, slot: dict, now: datetime, state:
     counters["post"] = number + 1
     when_empty = str(account.get("whenEmpty") or "card")
     lang = ai_content.language_code(account)
+    topic = ai_content.select_topic(account, number)  # the exact category path of THIS post (rotates over the chosen ones)
+    if topic:
+        ai_caption.NICHE = f"a Facebook page about: {ai_content.niche_text(account)}"
 
     if kind == "trend" and lang != "bn":  # trending topics come from Bangladesh news in Bengali
         kind = "card"
@@ -459,6 +465,11 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
         state["done"][sid] = "skipped"
         return
 
+    if ai_content.CURRENT_TOPIC:
+        post["how"] = f"{post['how']} | বিষয়: {ai_content.CURRENT_TOPIC['bn']}"
+    fixed_line = str(account.get("fixedLine") or "").strip()
+    if fixed_line and fixed_line not in post["caption"]:  # the same line/link under every post (the AI caption above it stays different)
+        post["caption"] = f"{post['caption'].rstrip()}\n\n{fixed_line}"
     print(f"Kind: {post['kind']}  Source: {post['how']}")
     if post.get("notice"):
         print(f"Note: {post['notice']}")
@@ -564,6 +575,7 @@ def main() -> int:
 
     if not args.dry_run:
         store.set_state("_runner", {"lastRun": now_iso(), "dryRun": False,
+                                    "geminiKeySet": bool(ai_caption.KEY), "aiError": ai_content.LAST_AI_ERROR.get("msg", "")[:200],
                                     "serviceEmail": drive.service_email(os.getenv("FIREBASE_SERVICE_ACCOUNT", ""))})
     if hasattr(store, "prune_logs"):
         store.prune_logs()

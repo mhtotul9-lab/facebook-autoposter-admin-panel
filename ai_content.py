@@ -213,6 +213,68 @@ FALLBACK_LINES = {
 }
 
 
+# --------------------------------------------------------------------------------------
+# the big category tree (dashboard/data/categories.json) and the per-post topic
+# --------------------------------------------------------------------------------------
+
+_TREE_FILE = Path(__file__).parent / "dashboard" / "data" / "categories.json"
+_TREE_INDEX: dict[str, dict] | None = None
+CURRENT_TOPIC: dict = {}  # set by the runner for every post: {"en": "A > B > C", "bn": "...", "leaf_en", "leaf_bn", "main"}
+ADULT_RULES = (" This is an adults-only education/lifestyle page: keep it strictly Facebook-policy compliant - educational, respectful and "
+               "non-explicit, no nudity, no graphic sexual description, no sexual services, nothing involving minors.")
+
+
+def _tree_index() -> dict[str, dict]:
+    """English path ('Food & Cooking > Street Food > Fuchka') -> {'bn': ..., 'leaf_en', 'leaf_bn', 'main'}."""
+    global _TREE_INDEX
+    if _TREE_INDEX is not None:
+        return _TREE_INDEX
+    index: dict[str, dict] = {}
+    try:
+        data = json.loads(_TREE_FILE.read_text(encoding="utf-8"))
+    except Exception as exc:  # the AI still works from the written path even without the file
+        print(f"category tree not loaded ({type(exc).__name__})")
+        data = {"main": []}
+
+    def walk(en_parts, bn_parts, nodes, main):
+        for node in nodes:
+            en_p, bn_p = en_parts + [node[0]], bn_parts + [node[1]]
+            index[" > ".join(en_p)] = {"bn": " > ".join(bn_p), "leaf_en": node[0], "leaf_bn": node[1], "main": main}
+            if len(node) > 2:
+                walk(en_p, bn_p, node[2], main)
+
+    for m in data.get("main", []):
+        index[m["en"]] = {"bn": m["bn"], "leaf_en": m["en"], "leaf_bn": m["bn"], "main": m["en"]}
+        walk([m["en"]], [m["bn"]], m.get("c", []), m["en"])
+    _TREE_INDEX = index
+    return index
+
+
+def topic_paths(account: dict) -> list[str]:
+    raw = account.get("categoryPaths") or []
+    return [str(p).strip() for p in raw if str(p).strip()] if isinstance(raw, list) else []
+
+
+def select_topic(account: dict, number: int) -> dict:
+    """Picks the topic of THIS post from the page's chosen categories (rotating); {} when none was chosen."""
+    CURRENT_TOPIC.clear()
+    paths = topic_paths(account)
+    if not paths:
+        return {}
+    path = paths[number % len(paths)]
+    info = _tree_index().get(path)
+    leaf = path.split(" > ")[-1]
+    CURRENT_TOPIC.update({"en": path, "bn": (info or {}).get("bn", path), "leaf_en": (info or {}).get("leaf_en", leaf),
+                          "leaf_bn": (info or {}).get("leaf_bn", leaf), "main": (info or {}).get("main", path.split(" > ")[0])})
+    return CURRENT_TOPIC
+
+
+def topic_label(account: dict) -> str:
+    if CURRENT_TOPIC:
+        return CURRENT_TOPIC["leaf_bn"] if language_code(account) == "bn" else CURRENT_TOPIC["leaf_en"]
+    return ""
+
+
 def category_info(account: dict) -> dict:
     return CATEGORIES.get(str(account.get("category") or "").strip(), CATEGORIES["other"])
 
@@ -233,7 +295,15 @@ def niche_text(account: dict) -> str:
     info = category_info(account)
     extra = str(account.get("niche") or "").strip()
     country = str(account.get("country") or "").strip()
-    text = info["desc"] + (f". Page description from the admin: {extra}" if extra else "")
+    text = info["desc"]
+    if CURRENT_TOPIC:  # the admin picked exact topics: this post must be about this one and nothing else
+        text = (f"a page whose content topic is STRICTLY: '{CURRENT_TOPIC['en']}' ({CURRENT_TOPIC['bn']}). EVERY post must be specifically about "
+                f"'{CURRENT_TOPIC['leaf_en']}' (or a concrete aspect of it) - never generic motivation, greetings, good-morning wishes or a different subject")
+        if CURRENT_TOPIC["main"].startswith("18+"):
+            text += "." + ADULT_RULES
+    elif topic_paths(account):
+        text = "a page whose content topics are: " + "; ".join(topic_paths(account)[:6]) + ". Every post must be about one of these topics"
+    text += (f". Page description from the admin: {extra}" if extra else "")
     if country:
         text += f". Target audience / country: {country} (use local context, culture and seasons of that country)"
     return text
@@ -269,6 +339,9 @@ def tag_line(account: dict, ai_tags, brand_tag: str = "") -> str:
         return fixed_text
     if mode == "both":
         return " ".join(dict.fromkeys(ai + fixed)) or brand_tag
+    if CURRENT_TOPIC and not ai:  # AI gave no tags: tags from the chosen topic itself (never the old category's tags)
+        own = clean_tags([CURRENT_TOPIC["leaf_bn"], CURRENT_TOPIC["leaf_en"], CURRENT_TOPIC["main"].split(" / ")[0]], 3)
+        return " ".join(own) or fixed_text or brand_tag
     return " ".join(ai) or fixed_text or " ".join(category_info(account)["tags"][:4]) or brand_tag
 
 
@@ -276,8 +349,12 @@ def tag_line(account: dict, ai_tags, brand_tag: str = "") -> str:
 # Gemini (text / vision)
 # --------------------------------------------------------------------------------------
 
+LAST_AI_ERROR = {"msg": ""}
+
+
 def _gemini_json(prompt: str, image: Path | None = None) -> dict | None:
     if not ai_caption.KEY:
+        LAST_AI_ERROR["msg"] = "Gemini key বসানো নেই"
         return None
     parts: list = [{"text": prompt}]
     if image is not None and image.exists():
@@ -287,16 +364,24 @@ def _gemini_json(prompt: str, image: Path | None = None) -> dict | None:
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=85)
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode("ascii")}})
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{ai_caption.MODEL}:generateContent"
     headers = {"x-goog-api-key": ai_caption.KEY, "Content-Type": "application/json"}
     config = {"temperature": 1.0, "maxOutputTokens": 1200, "responseMimeType": "application/json"}
-    body = {"contents": [{"parts": parts}], "generationConfig": dict(config)}
-    body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
-    response = requests.post(url, headers=headers, json=body, timeout=90)
-    if response.status_code == 400:
-        body["generationConfig"] = config
+    models = list(dict.fromkeys([ai_caption.MODEL, "gemini-2.5-flash-lite", "gemini-2.0-flash"]))  # free quota is per model
+    response = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        body = {"contents": [{"parts": parts}], "generationConfig": dict(config)}
+        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
         response = requests.post(url, headers=headers, json=body, timeout=90)
+        if response.status_code == 400:
+            body["generationConfig"] = config
+            response = requests.post(url, headers=headers, json=body, timeout=90)
+        if response.status_code in (429, 500, 503, 404):  # quota used up / busy / unknown model -> next model
+            LAST_AI_ERROR["msg"] = f"Gemini {model}: HTTP {response.status_code}"
+            continue
+        break
     response.raise_for_status()
+    LAST_AI_ERROR["msg"] = ""
     text = "".join(p.get("text", "") for p in response.json()["candidates"][0]["content"]["parts"]).strip()
     text = re.sub(r"^```(?:json)?|```$", "", text).strip()
     data = json.loads(text)
@@ -318,7 +403,7 @@ def _avoid(history: list[str]) -> str:
 
 _COMMON_RULES = (
     "Rules: never invent prices, discounts, offers, phone numbers, statistics, medical cures or guarantees. "
-    "No politics, religion arguments, or anything offensive. Sound like a real, friendly page admin, not a robot. "
+    "Stay neutral and respectful: no party-biased politics, no religious arguments, no insults, nothing offensive. Sound like a real, friendly page admin, not a robot. "
     "Hashtags: give 4 popular, currently widely-used hashtags that really fit THIS post (mix of broad and specific), "
     "written in the post's language or in English if that is how people search for it; no spaces inside a tag."
 )
@@ -344,7 +429,7 @@ def card_content(account: dict, brand: str, history: list[str]) -> dict | None:
         try:
             data = _gemini_json(prompt)
         except Exception as exc:
-            print(f"AI card text failed ({type(exc).__name__})")
+            print(f"AI card text failed ({type(exc).__name__})"); LAST_AI_ERROR["msg"] = LAST_AI_ERROR["msg"] or type(exc).__name__
             return None
         if not data:
             return None
@@ -377,7 +462,7 @@ def media_caption(account: dict, brand: str, preview: Path | None, hint: str, is
     try:
         data = _gemini_json(prompt, preview)
     except Exception as exc:
-        print(f"AI media caption failed ({type(exc).__name__})")
+        print(f"AI media caption failed ({type(exc).__name__})"); LAST_AI_ERROR["msg"] = LAST_AI_ERROR["msg"] or type(exc).__name__
         return None
     if not data:
         return None
@@ -407,7 +492,7 @@ def image_idea(account: dict, brand: str, history: list[str], number: int) -> di
         try:
             data = _gemini_json(prompt)
         except Exception as exc:
-            print(f"AI image idea failed ({type(exc).__name__})")
+            print(f"AI image idea failed ({type(exc).__name__})"); LAST_AI_ERROR["msg"] = LAST_AI_ERROR["msg"] or type(exc).__name__
             return None
         if not data:
             return None
@@ -499,8 +584,22 @@ def generate_image(prompt: str, out: Path, seed: int) -> tuple[Path | None, str]
     return None, ""
 
 
+_TOPIC_FALLBACK = {
+    "bn": ["আজকের বিষয়: {t}\nএ নিয়ে আপনার অভিজ্ঞতা কী? কমেন্টে জানান 👇", "{t} নিয়ে আপনি কতটা জানেন?\nআপনার মতামত কমেন্টে লিখুন 👇",
+           "{t} নিয়ে আপনার কী ভাবনা?\nকমেন্টে লিখুন, আলোচনা করি 💬"],
+    "en": ["Today's topic: {t}\nWhat is your experience with it? Tell us in the comments 👇", "How much do you know about {t}?\nShare your view below 👇",
+           "What are your thoughts on {t}?\nLet's talk in the comments 💬"],
+}
+
+
 def fallback_card(account: dict, number: int) -> dict:
     code = "bn" if language_code(account) == "bn" else "en"
+    if CURRENT_TOPIC:  # AI unavailable: still stay on the chosen topic instead of a generic line
+        leaf = topic_label(account) or CURRENT_TOPIC["leaf_en"]
+        tmpl = _TOPIC_FALLBACK[code][random.Random(f"tf-{number}").randrange(len(_TOPIC_FALLBACK[code]))]
+        words = leaf.split()
+        head = leaf if len(words) < 3 else " ".join(words[: (len(words) + 1) // 2]) + "\n" + " ".join(words[(len(words) + 1) // 2:])
+        return {"topic": leaf, "h": head, "c": tmpl.format(t=leaf), "tags": []}
     lines = FALLBACK_LINES[code]
     h, c = lines[random.Random(f"fb-{number}").randrange(len(lines))]
     return {"topic": h.replace("\n", " "), "h": h, "c": c, "tags": []}
