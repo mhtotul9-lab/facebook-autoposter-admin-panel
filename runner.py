@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import traceback
+import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -302,6 +303,18 @@ def next_drive_file(account: dict, media_state: dict, is_video: bool, out_base: 
         return None, f"Drive: {exc}"
 
 
+def pick_comment(account: dict, number: int) -> str:
+    """The text to comment under the new post: one line of `commentLines` (rotating), {topic} = the post's topic. '' = no comment."""
+    if not account.get("commentEnabled"):
+        return ""
+    lines = [ln.strip().replace("⏎", "\n") for ln in str(account.get("commentLines") or "").split("\n") if ln.strip()]
+    if not lines:
+        return ""
+    text = lines[number % len(lines)]
+    topic = ai_content.CURRENT_TOPIC.get("leaf_bn") if ai_content.language_code(account) == "bn" else ai_content.CURRENT_TOPIC.get("leaf_en")
+    return text.replace("{topic}", topic or "")[:7900].strip()
+
+
 def build_post(account_id: str, account: dict, slot: dict, now: datetime, state: dict, settings: dict,
                media_state: dict | None = None) -> dict | None:
     """Returns the post to publish, or None when the slot should be skipped."""
@@ -488,9 +501,24 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
             errors[site] = redact(f"{type(exc).__name__}: {exc}", secrets)[:400]
             print(f"[{site}] ERROR: {errors[site]}", file=sys.stderr)
 
+    comment_note = ""
+    comment = pick_comment(account, zlib.crc32(f"{sid}{now:%Y%m%d}".encode()))
+    if comment and "facebook" in results:
+        if args.dry_run:
+            comment_note = f"কমেন্ট দেওয়া হতো: {comment[:80]}"
+        elif pub_state.get("fb_object_id"):
+            try:
+                print(f"[comment] {app.facebook_comment(post, comment, pub_state)}")
+                comment_note = "কমেন্ট দেওয়া হয়েছে ✓"
+            except Exception as exc:  # a failed comment never fails the post itself
+                reason = redact(f"{type(exc).__name__}: {exc}", secrets)[:300]
+                hint = " — Token-এ pages_manage_engagement অনুমতি নেই; Meta Configuration-এ তা যোগ করে Facebook লগইন বোতামে আবার লগইন করুন" if ("(#200)" in reason or "permission" in reason.lower()) else ""
+                comment_note = f"কমেন্ট ব্যর্থ: {reason}{hint}"
+                print(f"[comment] {comment_note}", file=sys.stderr)
+
     ok = bool(results)
     status = "dry-run" if args.dry_run else ("failed" if not ok else ("partial" if errors else "ok"))
-    notes = [post.get("notice") or "", f"উৎস: {post['how']}"]
+    notes = [post.get("notice") or "", f"উৎস: {post['how']}", comment_note]
     if post.get("queue_left") is not None and post["queue_left"] <= 3:
         notes.append(f"⚠ আর মাত্র {post['queue_left']}টা ফাইল বাকি — আরও আপলোড করুন।")
     for site, err in errors.items():

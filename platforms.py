@@ -71,6 +71,26 @@ def fb_publish_photo(page_token: str, page_id: str, image: Path, caption: str, p
     return str(data["id"])
 
 
+def fb_comment(page_token: str, object_id: str, message: str, tries: int = 3, wait: int = 20) -> str:
+    """Comment on one of the Page's own posts (photo / video / Reel id). Needs the pages_manage_engagement permission.
+    A fresh video or Reel may still be processing, so a failed try is repeated a couple of times."""
+    last = ""
+    for attempt in range(tries):
+        response = requests.post(f"{GRAPH}/{object_id}/comments", data={"message": message, "access_token": page_token}, timeout=60)
+        try:
+            data = _check(response, "Facebook comment")
+            if data.get("id"):
+                return str(data["id"])
+            last = f"no comment id: {data}"
+        except PostError as exc:
+            last = str(exc)
+            if "(#200)" in last or "permission" in last.lower() or "OAuth" in last:
+                break  # missing permission / bad token: retrying will not help
+        if attempt < tries - 1:
+            time.sleep(wait)
+    raise PostError(last)
+
+
 def fb_photo_url(page_token: str, photo_id: str) -> str:
     """Public URL of a photo that is already on Facebook (Instagram needs a public image URL)."""
     response = requests.get(f"{GRAPH}/{photo_id}", params={"fields": "images", "access_token": page_token}, timeout=30)

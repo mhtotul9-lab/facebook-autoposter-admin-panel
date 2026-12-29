@@ -14,7 +14,7 @@ let ctx = null; // { id, draft, tab, dirty }
 const clone = (v) => JSON.parse(JSON.stringify(v));
 function makeDraft(a) {
   return {
-    slots: clone(a.slots || []), customCards: clone(a.customCards || []), cardSource: a.cardSource || 'ai', cardBadge: a.cardBadge || '', driveFolderUrl: a.driveFolderUrl || '', hashtagMode: a.hashtagMode || 'auto', captionMode: a.captionMode || 'ai', sameCaption: a.sameCaption || '', fixedLine: a.fixedLine || '',
+    slots: clone(a.slots || []), customCards: clone(a.customCards || []), cardSource: a.cardSource || 'ai', cardBadge: a.cardBadge || '', driveFolderUrl: a.driveFolderUrl || '', hashtagMode: a.hashtagMode || 'auto', captionMode: a.captionMode || 'ai', sameCaption: a.sameCaption || '', fixedLine: a.fixedLine || '', commentEnabled: !!a.commentEnabled, commentLines: a.commentLines || '',
     captionMapText: Object.entries(a.captionMap || {}).map(([k, v]) => `${k} | ${String(v).replace(/\n/g, ' ⏎ ')}`).join('\n'),
     hashtags: a.hashtags || '', defaultCaptions: (a.defaultCaptions || []).join('\n'), aiCaptions: a.aiCaptions !== false,
     whenEmpty: a.whenEmpty || 'card', afterPublish: a.afterPublish || 'move', videoFormat: a.videoFormat || 'auto',
@@ -81,6 +81,8 @@ function captionTab(a, d) {
   const hm = d.hashtagMode;
   return `<div class="card card-pad stack">
     <label class="field" style="max-width:520px">হ্যাশট্যাগ কীভাবে বসবে?<span class="hint">AI প্রতি পোস্টের জন্য ৩–৪টা জনপ্রিয়, মানানসই ট্যাগ বেছে দেয় (লাইভ ট্রেন্ড মাপে না — জনপ্রিয় ও প্রাসঙ্গিক ট্যাগ অনুমান করে)।</span><select data-df="hashtagMode"><option value="auto" ${hm === 'auto' ? 'selected' : ''}>শুধু AI-র দেওয়া ৩–৪টা ট্যাগ (প্রস্তাবিত)</option><option value="both" ${hm === 'both' ? 'selected' : ''}>AI-র ট্যাগ + নিচের আমার ট্যাগ</option><option value="fixed" ${hm === 'fixed' ? 'selected' : ''}>শুধু নিচের আমার ট্যাগ</option></select></label>
+    <div class="row" style="margin-top:6px"><label class="switch"><input type="checkbox" data-df="commentEnabled" ${d.commentEnabled ? 'checked' : ''}><i></i></label><div><b>পোস্ট হওয়ার পর সেই পোস্টের নিচে নিজে কমেন্ট করুক (Facebook)</b><div class="small muted">Token-এ <b>pages_manage_engagement</b> অনুমতি লাগবে (গাইডের ১০ নম্বর পর্ব)। কমেন্ট ব্যর্থ হলেও পোস্ট ঠিকই থাকে — কারণটা পোস্ট লগে দেখা যাবে।</div></div></div>
+    <label class="field" ${d.commentEnabled ? '' : 'style="opacity:.55"'}>কমেন্টের লেখা / লিংক <span class="hint">প্রতি লাইনে একটা কমেন্ট। একাধিক লাইন দিলে পোস্টগুলোতে পালা করে বসবে (একই লেখা বারবার দিলে Facebook স্প্যাম ভাবতে পারে)। {topic} লিখলে সেখানে পোস্টের বিষয়ের নাম বসবে। কমেন্টে নতুন লাইন চাইলে ⏎ লিখুন।</span><textarea data-df="commentLines" rows="3" placeholder="👉 আরও দেখুন: https://example.com/shop&#10;🛒 অর্ডার করতে: https://example.com/order">${esc(d.commentLines)}</textarea></label>
     <label class="field">প্রতিটি পোস্টের শেষে একই লাইন / লিংক <span class="hint">ক্যাপশন AI আলাদা আলাদা লিখবে, কিন্তু এই লাইনটা (যেমন আপনার ওয়েবসাইটের লিংক বা "অর্ডার করুন: …") সব পোস্টের নিচে হুবহু বসবে। ফাঁকা রাখলে কিছু বসবে না।</span><textarea data-df="fixedLine" rows="2" placeholder="যেমন: 🛒 অর্ডার করুন: https://example.com/shop">${esc(d.fixedLine)}</textarea></label>
     <label class="field">হ্যাশট্যাগ <span class="hint">প্রতিটি পোস্টের ক্যাপশনের শেষে বসবে। ফাঁকা রাখলে ব্র্যান্ড নামের একটা ট্যাগ বসবে।</span><input type="text" data-df="hashtags" value="${esc(d.hashtags)}" placeholder="#Jolrasi #ফ্যাশন #বাংলাদেশ"></label>
     <label class="field">ছবি/ভিডিওর ডিফল্ট ক্যাপশন <span class="hint">প্রতি লাইনে একটা। ছবির সাথে নিজের ক্যাপশন না দিলে ও AI বন্ধ থাকলে এগুলো পালা করে বসবে।</span><textarea data-df="defaultCaptions" rows="5" placeholder="এই ছবিটা আপনার কেমন লাগল? 😍 কমেন্টে জানান!">${esc(d.defaultCaptions)}</textarea></label>
@@ -215,7 +217,7 @@ function wirePlan(view) {
     const payload = {
       slots: d.slots.map((s) => ({ id: s.id, time: s.time, kind: s.kind, platforms: s.platforms && s.platforms.length ? s.platforms : ['facebook'], days: s.days || [], enabled: s.enabled !== false })),
       customCards: d.customCards.filter((c) => (c.h || '').trim()), cardSource: d.cardSource, cardBadge: d.cardBadge, hashtags: d.hashtags,
-      driveFolderUrl: (d.driveFolderUrl || '').trim(), hashtagMode: d.hashtagMode, captionMode: d.captionMode, sameCaption: String(d.sameCaption || '').trim(), fixedLine: String(d.fixedLine || '').trim(),
+      driveFolderUrl: (d.driveFolderUrl || '').trim(), hashtagMode: d.hashtagMode, captionMode: d.captionMode, sameCaption: String(d.sameCaption || '').trim(), fixedLine: String(d.fixedLine || '').trim(), commentEnabled: !!d.commentEnabled, commentLines: String(d.commentLines || '').trim(),
       captionMap: parseCaptionMap(d.captionMapText),
       defaultCaptions: String(d.defaultCaptions || '').split('\n').map((x) => x.trim()).filter(Boolean), aiCaptions: d.aiCaptions,
       whenEmpty: d.whenEmpty, afterPublish: d.afterPublish, videoFormat: d.videoFormat,

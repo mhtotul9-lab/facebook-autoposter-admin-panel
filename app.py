@@ -882,9 +882,12 @@ def run_site(site: str, post: dict, settings: dict, state: dict) -> str:
     if site == "facebook":
         if post["video"]:
             if facebook_video_format(settings, post["info"]) == "reel":
-                return f"Reel id {P.fb_publish_reel(page_token(), PAGE_ID, post['video'], post['caption'])}"
-            return f"video id {P.fb_publish_video(page_token(), PAGE_ID, post['video'], post['caption'])}"
-        return f"photo id {P.fb_publish_photo(page_token(), PAGE_ID, post['image'], post['caption'])}"
+                state["fb_object_id"] = P.fb_publish_reel(page_token(), PAGE_ID, post['video'], post['caption'])
+                return f"Reel id {state['fb_object_id']}"
+            state["fb_object_id"] = P.fb_publish_video(page_token(), PAGE_ID, post['video'], post['caption'])
+            return f"video id {state['fb_object_id']}"
+        state["fb_object_id"] = P.fb_publish_photo(page_token(), PAGE_ID, post['image'], post['caption'])
+        return f"photo id {state['fb_object_id']}"
 
     if site == "instagram":
         token = page_token()
@@ -907,6 +910,14 @@ def run_site(site: str, post: dict, settings: dict, state: dict) -> str:
         return f"pin {P.pinterest_image_pin(token, board, ensure_jpeg(post['image']), pin_title(post), post['caption'], link)}"
 
     raise RuntimeError(f"Unknown site: {site}")
+
+
+def facebook_comment(post: dict, text: str, state: dict) -> str:
+    """Writes `text` as a comment under the Facebook post that run_site() just published."""
+    object_id = state.get("fb_object_id")
+    if not object_id or not state.get("page_token"):
+        raise RuntimeError("পোস্টের ID পাওয়া যায়নি")
+    return f"comment id {P.fb_comment(state['page_token'], object_id, text)}"
 
 
 def dry_run_site(site: str, post: dict, settings: dict) -> str:
