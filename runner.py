@@ -563,6 +563,7 @@ def main() -> int:
     settings = store.get_settings()
     accounts = store.list_accounts()
     print(f"Accounts found: {len(accounts)}")
+    ai_caption.KEY = str(settings.get("geminiKey") or os.getenv("CAPTION_AI_KEY", "")).strip()  # also correct for the heartbeat when no page is due
     failed = 0
 
     for account_id, account in sorted(accounts.items()):

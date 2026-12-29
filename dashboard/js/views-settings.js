@@ -17,7 +17,7 @@ export function renderSettings(view) {
         <div class="row wrap gap-sm"><button class="btn primary" id="saveGh">${icon('check', 18)} সংরক্ষণ</button><button class="btn" id="verGh">${icon('shield', 18)} সংযোগ যাচাই</button><span class="small muted" id="ghMsg"></span></div></div>
       <div class="card card-pad stack"><div class="row"><div class="avatar" style="background:linear-gradient(135deg,#4285f4,#a142f4)">${icon('wand', 22)}</div><div class="grow"><div class="section-title">Gemini AI key (ঐচ্ছিক, ফ্রি)</div><div class="small muted">ট্রেন্ডিং পোস্ট ও ছবি দেখে বাংলা ক্যাপশন লেখার জন্য। <b>aistudio.google.com/apikey</b> থেকে বিনামূল্যে পাবেন।</div></div></div>
         <label class="field">Gemini API key<input type="password" id="gKey" autocomplete="off" placeholder="${g.geminiKey ? '••••••••• (সংরক্ষিত)' : 'AIza…'}"></label>
-        <div class="row gap-sm"><button class="btn primary" id="saveKey">${icon('check', 18)} সংরক্ষণ</button>${g.geminiKey ? '<button class="btn danger" id="delKey">key মুছুন</button>' : ''}</div></div>
+        <div class="row wrap gap-sm"><button class="btn primary" id="saveKey">${icon('check', 18)} সংরক্ষণ</button><button class="btn" id="testKey">${icon('shield', 18)} key পরীক্ষা করুন</button>${g.geminiKey ? '<button class="btn danger" id="delKey">key মুছুন</button>' : ''}<span class="small muted" id="keyMsg"></span></div></div>
       <div class="card card-pad stack"><div class="row"><div class="avatar" style="background:#1877f2">${icon('fb', 22)}</div><div class="grow"><div class="section-title">Facebook লগইন (Page যোগ সহজ করতে — ঐচ্ছিক)</div><div class="small muted">Meta App-এর App ID বসালে Page-এ "Facebook দিয়ে Page যোগ করুন" বোতাম কাজ করবে। App Secret এখানে নয় — Vercel-এ রাখতে হয় (গাইডের ১০ নম্বর পর্ব)।</div></div><span class="badge ${g.fbAppId ? 'b-ok' : 'b-mute'}">${g.fbAppId ? 'বসানো আছে' : 'বসানো নেই'}</span></div>
         <div class="form-grid"><label class="field">Facebook App ID<input type="text" id="fbAppId" value="${esc(g.fbAppId || '')}" placeholder="1234567890123456"></label>
           <label class="field">Configuration ID <span class="hint">শুধু Meta "Facebook Login for Business" দেখালে (না থাকলে ফাঁকা রাখুন)</span><input type="text" id="fbConfigId" value="${esc(g.fbConfigId || '')}"></label></div>
@@ -33,6 +33,22 @@ export function renderSettings(view) {
   $('#verGh', view).onclick = async () => {
     msg.textContent = 'যাচাই হচ্ছে…';
     try { await saveSettings(readGh()); const r = await verifyRepo(); msg.innerHTML = r.canPush ? `<span style="color:var(--ok)">✓ ${esc(r.name)} ${r.private ? '(private)' : '(public)'} — ঠিক আছে</span>` : '<span style="color:var(--bad)">repo পাওয়া গেছে কিন্তু Token-এ লেখার অনুমতি নেই</span>'; } catch (e) { msg.innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; }
+  };
+  $('#testKey', view).onclick = async () => {
+    const msg = $('#keyMsg', view); const key = $('#gKey', view).value.trim() || (S.settings && S.settings.geminiKey) || '';
+    if (!key) { msg.textContent = 'আগে key বসিয়ে সংরক্ষণ করুন'; msg.style.color = 'var(--bad)'; return; }
+    msg.textContent = 'পরীক্ষা চলছে…'; msg.style.color = '';
+    try {
+      const models = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      let last = '';
+      for (const m of models) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the single word: ok' }] }] }) });
+        if (r.ok) { msg.textContent = `✓ key ঠিক আছে, AI কাজ করছে (${m})`; msg.style.color = 'var(--ok)'; return; }
+        last = r.status === 429 ? 'আজকের ফ্রি কোটা শেষ (কাল ঠিক হবে)' : (r.status === 400 || r.status === 403) ? 'key ভুল বা অনুমোদিত নয়' : `সমস্যা (HTTP ${r.status})`;
+        if (r.status !== 429 && r.status !== 404) break;
+      }
+      msg.textContent = `✗ ${last}`; msg.style.color = 'var(--bad)';
+    } catch (e) { msg.textContent = '✗ ইন্টারনেট/ব্রাউজার সমস্যা: ' + e.message; msg.style.color = 'var(--bad)'; }
   };
   $('#saveKey', view).onclick = async () => { const v = $('#gKey', view).value.trim(); if (!v) { toast('key বসান', 'bad'); return; } try { await saveSettings({ geminiKey: v }); $('#gKey', view).value = ''; toast('Gemini key সংরক্ষিত ✓', 'ok'); } catch (e) { toast(e.message, 'bad'); } };
   const del = $('#delKey', view); if (del) del.onclick = async () => { try { await saveSettings({ geminiKey: '' }); toast('মুছে ফেলা হয়েছে', 'ok'); } catch (e) { toast(e.message, 'bad'); } };

@@ -1,5 +1,5 @@
 // Overview + post log pages.
-import { $, esc, bn, S, icon, ago, fmtDateTime, fmtTime12, nowIn, KINDS, slotCounts, statusBadge, runnerInfo, accountIssues } from './core.js';
+import { $, esc, bn, S, icon, ago, fmtDateTime, fmtTime12, nowIn, KINDS, slotCounts, statusBadge, runnerInfo, accountIssues, saveAccount, toast } from './core.js';
 import { githubReady } from './github.js';
 
 const minutesOf = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
@@ -81,7 +81,8 @@ export function renderOverview(view) {
   view.innerHTML = `
     <div class="page-head"><div class="grow"><h2>ওভারভিউ</h2><p>আপনার সব Page-এর আজকের অবস্থা এক নজরে।</p></div><a class="btn primary" href="#/pages">${icon('plus', 18)} Page যোগ করুন</a></div>
     ${checklist()}
-    ${S.states._runner && S.states._runner.geminiKeySet === false ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>Gemini key পাওয়া যায়নি।</b> তাই AI নিজে লিখতে/আঁকতে পারছে না — Page-এর বিষয়ে মানানসই পোস্ট বানানো যাচ্ছে না, শুধু বিষয়ের নাম দিয়ে সাধারণ কার্ড হচ্ছে। <a href="#/settings">সেটিংসে</a> ফ্রি Gemini key বসান।</div></div>` : (S.states._runner && S.states._runner.aiError ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>AI-এর শেষ সমস্যা:</b> ${esc(S.states._runner.aiError)} — ফ্রি কোটা শেষ হলে বা key ভুল হলে এটা আসে। কোটা পরের দিন ফিরে আসে; তখন পর্যন্ত বিষয়ের নাম দিয়ে সরল পোস্ট হবে।</div></div>` : '')}
+    ${accs.length && !active.length ? `<div class="notice bad" style="margin-bottom:18px">${icon('alert', 20)}<div><b>আপনার সব Page বন্ধ (পজ) করা আছে — তাই কোনো পোস্ট হচ্ছে না।</b> <button class="btn sm primary" id="enableAll" style="margin-left:8px">সব Page চালু করুন</button></div></div>` : ''}
+    ${!(S.settings && S.settings.geminiKey) ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>Gemini key বসানো নেই।</b> তাই AI নিজে লিখতে/আঁকতে পারবে না — শুধু বিষয়ের নাম দিয়ে সাধারণ কার্ড হবে। <a href="#/settings">সেটিংসে</a> ফ্রি Gemini key বসান।</div></div>` : (S.states._runner && S.states._runner.aiError ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>AI-এর শেষ সমস্যা:</b> ${esc(S.states._runner.aiError)} — ফ্রি কোটা শেষ হলে বা key ভুল হলে এটা আসে। <a href="#/settings">সেটিংসে "key পরীক্ষা করুন"</a> চেপে দেখুন; কোটা পরের দিন ফিরে আসে।</div></div>` : '')}
     ${run.stale && accs.length && S.states._runner ? `<div class="notice warn" style="margin-bottom:18px">${icon('alert', 20)}<div><b>পোস্টার অনেকক্ষণ চলেনি।</b> শেষ রান: ${esc(ago(run.last))}। GitHub-এর Actions ট্যাবে গিয়ে "Autoposter" workflow চালু আছে কিনা দেখুন, আর FIREBASE_SERVICE_ACCOUNT secret ঠিক আছে কিনা মিলিয়ে নিন। সবকিছু ঠিক থাকলেও GitHub-এর নিজের টাইমার প্রায়ই দেরি করে বা রান বাদ দেয় — এর স্থায়ী সমাধান: <a href="#/guide">গাইডের ৯ নম্বর পর্ব (cron-job.org)</a>।</div></div>` : ''}
     <div class="grid g-4" style="margin-bottom:18px">
       ${stat('সক্রিয় Page', active.length, `মোট ${bn(accs.length)}টা যোগ করা`, 'fb')}
@@ -97,6 +98,7 @@ export function renderOverview(view) {
   }).join('') : `<div class="card empty"><div class="big">${icon('fb', 30)}</div><h3>এখনো কোনো সক্রিয় Page নেই</h3><p>উপরের "Page যোগ করুন" বোতাম চেপে শুরু করুন।</p></div>`}</div>
       <div class="card"><div class="card-head"><h3 class="grow">সাম্প্রতিক পোস্ট</h3><a class="btn sm ghost" href="#/logs">সব দেখুন →</a></div>
         ${S.logs.length ? `<div class="table-wrap"><table class="t"><tbody>${S.logs.slice(0, 7).map((l) => `<tr><td><b>${esc(l.accountName || '')}</b><div class="small faint">${esc(ago(l.date))}</div></td><td>${statusBadge(l.status)}</td><td class="small muted">${esc(String(l.message || '').slice(0, 70))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty small">এখনো কোনো পোস্টের লগ নেই।</div>'}</div></div>`;
+  const ea = $('#enableAll', view); if (ea) ea.onclick = async () => { ea.disabled = true; try { for (const [id] of accs) await saveAccount(id, { enabled: true }); toast('সব Page চালু হয়েছে ✓', 'ok'); } catch (e) { toast(e.message, 'bad'); ea.disabled = false; } };
 }
 
 let logFilter = { account: '', status: '', date: '', q: '' };
