@@ -11,10 +11,10 @@ export function loadTree() {
       flat = [];
       const walk = (enParts, bnParts, nodes) => nodes.forEach((n) => {
         const en = enParts.concat(n[0]); const bn = bnParts.concat(n[1]);
-        flat.push({ en: en.join(' > '), bn: bn.join(' > '), text: `${n[0]} ${n[1]} ${en.join(' ')}`.toLowerCase() });
+        flat.push({ en: en.join(' > '), bn: bn.join(' > '), text: `${en.join(' ')}`.toLowerCase() });
         if (n[2]) walk(en, bn, n[2]);
       });
-      d.main.forEach((m) => { flat.push({ en: m.en, bn: m.bn, text: `${m.en} ${m.bn}`.toLowerCase() }); walk([m.en], [m.bn], m.c); });
+      d.main.forEach((m) => { flat.push({ en: m.en, bn: m.bn, text: m.en.toLowerCase() }); walk([m.en], [m.bn], m.c); });
       return d;
     });
     treePromise.catch(() => { treePromise = null; });
@@ -23,15 +23,11 @@ export function loadTree() {
 }
 
 // English path -> Bengali path (for showing chips); falls back to the English text
-export function pathBn(enPath) {
-  if (!flat) return enPath;
-  const hit = flat.find((f) => f.en === enPath);
-  return hit ? hit.bn : enPath;
-}
+export function pathBn(enPath) { return enPath; } // categories are shown in English only
 export const leafOf = (enPath) => String(enPath).split(' > ').pop();
 
 export function pathsSummary(paths, max = 3) {
-  const list = (paths || []).map((p) => pathBn(p).split(' > ').pop());
+  const list = (paths || []).map((p) => String(p).split(' > ').pop());
   if (!list.length) return '';
   return list.slice(0, max).join(', ') + (list.length > max ? ` +${list.length - max}` : '');
 }
@@ -65,7 +61,7 @@ export async function mountPicker(host, paths, onChange, { max = 8 } = {}) {
     let nodes = tree.main.map((m) => [m.en, m.bn, m.c]);
     const labels = ['মূল ক্যাটেগরি', 'উপ-ক্যাটেগরি', 'আরও নির্দিষ্ট', 'আরও নির্দিষ্ট', 'আরও নির্দিষ্ট', 'আরও নির্দিষ্ট'];
     for (let d = 0; d <= sel.length && nodes && nodes.length; d += 1) {
-      levels.push(`<label class="field">${labels[d] || 'আরও নির্দিষ্ট'}<select data-lv="${d}"><option value="">${d === 0 ? '— বাছাই করুন —' : '— (এই স্তরেই থামুন বা আরও নির্দিষ্ট করুন) —'}</option>${nodes.map((n, i) => `<option value="${i}" ${sel[d] === i ? 'selected' : ''}>${esc(n[1])} · ${esc(n[0])}</option>`).join('')}</select></label>`);
+      levels.push(`<label class="field">${labels[d] || 'আরও নির্দিষ্ট'}<select data-lv="${d}"><option value="">${d === 0 ? '— বাছাই করুন —' : '— (এই স্তরেই থামুন বা আরও নির্দিষ্ট করুন) —'}</option>${nodes.map((n, i) => `<option value="${i}" ${sel[d] === i ? 'selected' : ''}>${esc(n[0])}</option>`).join('')}</select></label>`);
       if (sel[d] === undefined) break;
       nodes = (nodes[sel[d]] && nodes[sel[d]][2]) || [];
     }
@@ -73,11 +69,11 @@ export async function mountPicker(host, paths, onChange, { max = 8 } = {}) {
     host.innerHTML = `
       <div class="stack" style="gap:10px">
         <div class="chip-sum" id="cpChips">${paths.length ? paths.map((p, i) => `<span class="badge b-info" style="gap:6px;padding:6px 10px;white-space:normal;text-align:left">${esc(pathBn(p))} <b data-rm="${i}" style="cursor:pointer;padding-left:4px" title="বাদ দিন">✕</b></span>`).join('') : '<span class="small muted">এখনো কোনো বিষয় বাছা হয়নি। নিচে থেকে খুঁজে বা ধাপে ধাপে বাছুন।</span>'}</div>
-        <label class="field">খুঁজুন (বাংলা বা ইংরেজি, যেমন: কুকুর, fuchka, cricket)<input type="text" id="cpSearch" placeholder="বিষয়ের নাম লিখুন…" autocomplete="off"></label>
+        <label class="field">খুঁজুন (ইংরেজিতে, যেমন: dog, fuchka, cricket)<input type="text" id="cpSearch" placeholder="Type a topic…" autocomplete="off"></label>
         <div id="cpResults" class="stack" style="gap:4px"></div>
         <div class="small muted">অথবা ধাপে ধাপে বাছুন:</div>
         <div class="form-grid">${levels.join('')}</div>
-        <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn sm primary" id="cpAdd" ${cur.en ? '' : 'disabled'}>＋ এই বিষয়টা যোগ করুন${cur.bn ? `: ${esc(cur.bn.split(' > ').pop())}` : ''}</button>
+        <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn sm primary" id="cpAdd" ${cur.en ? '' : 'disabled'}>＋ এই বিষয়টা যোগ করুন${cur.en ? `: ${esc(cur.en.split(' > ').pop())}` : ''}</button>
         <span class="small muted">একাধিক বিষয় যোগ করলে পোস্টগুলো পালা করে সেই বিষয়গুলোর ওপর হবে (সর্বোচ্চ ${max}টা)।</span></div>
       </div>`;
     host.querySelectorAll('[data-lv]').forEach((s) => {
@@ -90,7 +86,7 @@ export async function mountPicker(host, paths, onChange, { max = 8 } = {}) {
       const q = box.value.trim().toLowerCase();
       if (q.length < 2) { res.innerHTML = ''; return; }
       const hits = flat.filter((f) => f.text.includes(q)).slice(0, 12);
-      res.innerHTML = hits.length ? hits.map((h, i) => `<button type="button" class="btn sm" data-hit="${i}" style="justify-content:flex-start;text-align:left;white-space:normal">${esc(h.bn)}<span class="small muted" style="margin-left:6px">${esc(h.en)}</span></button>`).join('') : '<span class="small muted">কিছু পাওয়া যায়নি</span>';
+      res.innerHTML = hits.length ? hits.map((h, i) => `<button type="button" class="btn sm" data-hit="${i}" style="justify-content:flex-start;text-align:left;white-space:normal">${esc(h.en)}</button>`).join('') : '<span class="small muted">কিছু পাওয়া যায়নি</span>';
       res.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => add(hits[+b.dataset.hit].en); });
     };
   }

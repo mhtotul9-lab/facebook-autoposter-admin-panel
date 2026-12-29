@@ -153,12 +153,17 @@ export function openAccountModal(id, startStep = 1) {
         <label class="field full">পেজটা কী নিয়ে? <span class="hint">আরও নির্দিষ্ট করে বলুন (ঐচ্ছিক) — AI এটা দেখে আরও মানানসই লেখে। ক্যাটেগরি "অন্য" হলে এটা অবশ্যই লিখুন।</span><input type="text" data-f="niche" value="${esc(draft.niche)}" placeholder="যেমন: মেয়েদের থ্রি-পিস ও ফ্যাশন, বাংলাদেশ"></label>
         <label class="field full">সময় অঞ্চল<select data-f="timezone">${TIMEZONES.map(([v, l]) => `<option value="${v}" ${draft.timezone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
     } else if (step === 2) {
-      content = `<div class="form-grid">
+      const manual = `<div class="form-grid">
         <label class="field full">Facebook Page ID<span class="hint">Page → About → Page transparency-এ থাকে। (গাইডের ধাপ ৪.৭ দেখুন)</span><input type="text" data-f="pageId" value="${esc(draft.pageId)}" inputmode="numeric" placeholder="যেমন: 123456789012345"></label>
-        <label class="field full">System User Token<span class="hint">${draft.hadToken ? 'আগের Token সংরক্ষিত আছে। বদলাতে চাইলে নতুনটা এখানে বসান, না চাইলে খালি রাখুন।' : 'Meta Business Settings থেকে বানানো "Never expire" Token (গাইডের ধাপ ৪.৫)।'}</span>
+        <label class="field full">Page Access Token<span class="hint">${draft.hadToken ? 'আগের Token সংরক্ষিত আছে। বদলাতে চাইলে নতুনটা এখানে বসান, না চাইলে খালি রাখুন।' : 'Meta Business Settings থেকে বানানো "Never expire" Token (গাইডের ধাপ ৪.৫)।'}</span>
           <div class="input-row"><input type="password" data-f="token" value="${esc(draft.token)}" autocomplete="off" placeholder="${draft.hadToken ? '••••••••• (সংরক্ষিত)' : 'EAAG…'}"><button type="button" class="icon-btn" data-toggle-token aria-label="দেখুন">${icon('eye', 18)}</button></div></label></div>
         <div class="row gap-sm" style="margin-top:14px"><button type="button" class="btn" data-verify>${icon('shield', 18)} সংযোগ যাচাই করুন</button><span class="small muted">Page ও Token ঠিক আছে কিনা Facebook-কে জিজ্ঞেস করে দেখবে (কিছু পোস্ট হবে না)।</span></div>
         <div class="verify" id="verifyOut">${verifyHtml()}</div>`;
+      const connected = draft.hadToken && draft.pageId;
+      content = connected
+        ? `<div class="notice ok">${icon('check', 20)}<div><b>Facebook Page সংযুক্ত আছে ✓</b><br>Page: <b>${esc(draft.pageName || draft.name)}</b> · ID ${esc(draft.pageId)}<br><span class="small muted">Token সংরক্ষিত আছে — এখানে কিছু দেওয়ার দরকার নেই। Token বদলাতে/নবায়ন করতে Facebook Page পেজে "Facebook দিয়ে Page যোগ করুন" চেপে আবার লগইন করুন।</span></div></div>
+          <details style="margin-top:14px"><summary class="small muted" style="cursor:pointer">উন্নত: হাতে Page ID / Token বদলাতে চাইলে</summary><div style="margin-top:12px">${manual}</div></details>`
+        : manual;
     } else {
       content = `<div class="row" style="margin-bottom:14px"><label class="switch"><input type="checkbox" data-f="igEnabled" ${draft.igEnabled ? 'checked' : ''}><i></i></label><div><b>এই Page-এর সাথে Instagram-এও পোস্ট করব</b><div class="small muted">Instagram অ্যাকাউন্ট Facebook Page-এর সাথে লিংক করা থাকতে হবে।</div></div></div>
         <div id="igFields" class="${draft.igEnabled ? '' : 'hidden'}"><div class="form-grid">

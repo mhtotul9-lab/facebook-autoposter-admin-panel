@@ -479,7 +479,7 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
         return
 
     if ai_content.CURRENT_TOPIC:
-        post["how"] = f"{post['how']} | বিষয়: {ai_content.CURRENT_TOPIC['bn']}"
+        post["how"] = f"{post['how']} | বিষয়: {ai_content.CURRENT_TOPIC['en']}"
     fixed_line = str(account.get("fixedLine") or "").strip()
     if fixed_line and fixed_line not in post["caption"]:  # the same line/link under every post (the AI caption above it stays different)
         post["caption"] = f"{post['caption'].rstrip()}\n\n{fixed_line}"
