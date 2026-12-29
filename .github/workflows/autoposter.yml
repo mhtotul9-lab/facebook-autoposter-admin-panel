@@ -42,6 +42,8 @@ jobs:
     env:
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       CAPTION_AI_KEY: ${{ secrets.GEMINI_API_KEY }}   # optional (a key saved in the dashboard Settings also works)
+      PINTEREST_APP_ID: ${{ secrets.PINTEREST_APP_ID }}          # optional: lets the bot renew Pinterest tokens by itself
+      PINTEREST_APP_SECRET: ${{ secrets.PINTEREST_APP_SECRET }}  # optional (same)
       IN_ACCOUNT: ${{ inputs.account }}
       IN_SLOT: ${{ inputs.slot }}
       IN_DRY: ${{ inputs.dry_run }}
