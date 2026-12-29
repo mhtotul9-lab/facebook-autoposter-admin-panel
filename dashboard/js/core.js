@@ -55,7 +55,7 @@ export function startListeners() {
   listen('accounts', db.collection('accounts'), (snap) => { S.accounts = {}; snap.forEach((d) => { S.accounts[d.id] = d.data(); }); });
   listen('settings', db.collection('settings').doc('global'), (snap) => { S.settings = snap.exists ? snap.data() : {}; });
   listen('state', db.collection('state'), (snap) => { S.states = {}; snap.forEach((d) => { S.states[d.id] = d.data(); }); });
-  listen('logs', db.collection('logs').orderBy('ts', 'desc').limit(150), (snap) => {
+  listen('logs', db.collection('logs').orderBy('ts', 'desc').limit(300), (snap) => {
     S.logs = []; snap.forEach((d) => { const v = d.data(); S.logs.push({ id: d.id, ...v, date: v.ts && v.ts.toDate ? v.ts.toDate() : null }); });
   });
 }
