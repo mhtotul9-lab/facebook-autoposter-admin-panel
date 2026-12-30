@@ -53,7 +53,18 @@ class Drive:
             raise DriveError(explain(response))
         return response
 
-    def list_folder(self, folder: str) -> list[dict]:
+    def list_folder(self, folder: str, depth: int = 3) -> list[dict]:
+        """Files in the folder AND in its sub-folders (e.g. main folder with "image" and "Video" inside)."""
+        out: list[dict] = []
+        for item in self._list_one(folder):
+            if item.get("mimeType") == "application/vnd.google-apps.folder":
+                if depth > 0:
+                    out += self.list_folder(item["id"], depth - 1)
+            else:
+                out.append(item)
+        return out
+
+    def _list_one(self, folder: str) -> list[dict]:
         found: list[dict] = []
         token = None
         while True:
