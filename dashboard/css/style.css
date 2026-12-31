@@ -224,3 +224,38 @@ table.t tr.off td { opacity: .5; }
 .flt input, .flt select { width: 100%; min-width: 0; }
 .flt-count { grid-column: 1 / -1; }
 @media (max-width: 900px) { .flt { grid-template-columns: 1fr 1fr; } .flt input[type=search] { grid-column: 1 / -1; } }
+
+/* sticky filter bar + today strip + 2-column phone cards */
+.flt { position: sticky; top: 58px; z-index: 15; background: var(--card, var(--bg)); box-shadow: 0 6px 14px rgba(0,0,0,.25); }
+.flt-sum { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.today-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border-top: 1px dashed var(--line); padding-top: 10px; }
+@media (max-width: 900px) {
+  .flt { top: 56px; padding: 10px 12px; gap: 8px; }
+  .g-acct { grid-template-columns: 1fr 1fr !important; gap: 10px; }
+  .g-acct .acct { padding: 10px; gap: 8px; min-width: 0; }
+  .g-acct .acct * { min-width: 0; }
+  .g-acct .avatar { width: 30px; height: 30px; font-size: .85rem; }
+  .g-acct .acct .small, .g-acct .kv { font-size: .72rem; }
+  .g-acct .badge, .g-acct .statusline .badge { font-size: .64rem; padding: 1px 6px; }
+  .g-acct .kv { grid-template-columns: 1fr; gap: 0 8px; } .g-acct .kv dd { text-align: left; margin-bottom: 4px; }
+  .g-acct .btn.sm, .g-acct .acct .btn { padding: 5px 8px; font-size: .72rem; }
+  .g-acct .row { gap: 6px; flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .flt { grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 8px 10px; }
+  .flt input, .flt select, .flt .btn { padding: 5px 6px; font-size: .72rem; min-height: 0; height: 30px; }
+  .flt input[type=search] { grid-column: 1 / 3; } .flt [data-flt-reset] { grid-column: 3; }
+  .flt-sum { gap: 6px; } .flt-sum .badge { font-size: .68rem; padding: 1px 7px; }
+  .flt-count { font-size: .68rem; margin-top: -2px; }
+  .g-acct .acct { font-size: .8rem; } .g-acct .acct h3, .g-acct .acct b { font-size: .85rem; }
+  .g-acct .kv dt, .g-acct .kv dd { font-size: .7rem; }
+}
+@media (max-width: 900px) {
+  .flt { grid-template-columns: repeat(4, 1fr); }
+  .flt input[type=search] { grid-column: 1 / 4; } .flt [data-flt-reset] { grid-column: 4; }
+  .flt select { padding: 3px 2px; font-size: .64rem; }
+  .g-acct .kv dt:nth-of-type(n+4), .g-acct .kv dd:nth-of-type(n+4) { display: none; }
+  .g-acct .kv * { font-size: .7rem !important; }
+  .g-acct .acct .row > .grow > div:first-child { font-size: .9rem !important; }
+  .g-acct .statusline .badge svg { width: 11px; height: 11px; }
+}

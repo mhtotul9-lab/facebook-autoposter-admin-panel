@@ -17,12 +17,22 @@ const dayKey = (d) => (d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` :
 const cur = (kind) => (st[kind] = st[kind] || { ...EMPTY });
 export const keepVisible = (kind, id) => { (stay[kind] = stay[kind] || new Set()).add(id); };
 
+// today's successes / failures for one account on one platform
+function stats(kind, id) {
+  const today = dayKey(new Date()); let ok = 0; let bad = 0;
+  (S.logs || []).forEach((l) => {
+    if (l.accountId !== id || dayKey(l.date) !== today || l.status === 'dry-run' || l.status === 'skipped') return;
+    const hasKeys = (l.results && Object.keys(l.results).length) || (l.errors && Object.keys(l.errors).length);
+    if (hasKeys) { if (l.results && l.results[kind]) ok += 1; if (l.errors && l.errors[kind]) bad += 1; }
+    else if (kind === 'facebook') { if (l.status === 'ok' || l.status === 'partial') ok += 1; else if (l.status === 'failed') bad += 1; }
+  });
+  return { ok, bad };
+}
+
 function facts(kind, id, a) {
   const slots = (a.slots || []).filter((s) => s.enabled !== false && (s.platforms || ['facebook']).includes(kind));
   const today = dayKey(new Date());
-  const logs = (S.logs || []).filter((l) => l.accountId === id && !l.dryRun && dayKey(l.date) === today);
-  const posted = logs.some((l) => (l.status === 'ok' || l.status === 'partial') && (!l.results || l.results[kind]));
-  const failed = logs.some((l) => l.status === 'failed' || (l.errors && l.errors[kind]));
+  const sx = stats(kind, id); const posted = sx.ok > 0; const failed = sx.bad > 0;
   const fb = a.facebook || {}; const ig = a.instagram || {}; const th = a.threads || {}; const pi = a.pinterest || {};
   const hay = [a.name, a.brandName, fb.pageId, fb.pageName, ig.username, th.username, pi.username, pi.boardName, ...(a.categoryPaths || []), a.category].join(' ').toLowerCase();
   return { active: (kind === 'threads' || kind === 'pinterest') ? !!((a[kind] || {}).enabled) : a.enabled !== false, conn: PLAT[kind](a), plan: slots.length, posted, failed, hay };
@@ -54,6 +64,13 @@ function counts(kind, ids) {
 
 const opt = (val, cur2, label, n) => `<option value="${val}" ${val === cur2 ? 'selected' : ''}>${label}${n === undefined ? '' : ` (${n})`}</option>`;
 
+function withStrip(kind, id, html) {
+  const x = stats(kind, id);
+  const strip = `<div class="today-strip"><span class="badge ${x.ok ? 'b-ok' : 'b-mute'}">✅ সফল ${x.ok}</span><span class="badge ${x.bad ? 'b-bad' : 'b-mute'}">❌ ব্যর্থ ${x.bad}</span><span class="small muted">আজ</span></div>`;
+  const i = html.lastIndexOf('</article>');
+  return i < 0 ? html + strip : html.slice(0, i) + strip + html.slice(i);
+}
+
 // Draws the bar + the cards into `host`. cardFn(id, account) returns the card html.
 export function mountList(host, kind, cardFn, emptyHtml, afterDraw) {
   const ids = Object.keys(S.accounts).sort();
@@ -66,16 +83,19 @@ export function mountList(host, kind, cardFn, emptyHtml, afterDraw) {
       <select data-flt="plan">${opt('', v.plan, 'প্ল্যান: সব')}${opt('has', v.plan, `${nm}-এ প্ল্যান আছে`, c.has)}${opt('none', v.plan, `${nm}-এ প্ল্যান নেই`, c.none)}</select>
       <select data-flt="today">${opt('', v.today, 'আজকের ফল: সব')}${opt('ok', v.today, 'আজ পোস্ট হয়েছে', c.ok)}${opt('failed', v.today, 'আজ ব্যর্থ', c.failed)}${opt('idle', v.today, 'আজ এখনো কিছু হয়নি', c.idle)}</select>
       <button class="btn sm" data-flt-reset type="button">সব দেখান</button>
+      <div class="flt-sum" data-flt-sum></div>
       <div class="small muted flt-count" data-flt-count></div>
     </div>
     <div data-grid></div>`;
-  const grid = host.querySelector('[data-grid]'); const count = host.querySelector('[data-flt-count]');
+  const grid = host.querySelector('[data-grid]'); const count = host.querySelector('[data-flt-count]'); const sum = host.querySelector('[data-flt-sum]');
   const draw = () => {
     const keep = stay[kind] || new Set();
     const shown = ids.filter((id) => keep.has(id) || matches(facts(kind, id, S.accounts[id]), v));
     count.textContent = ids.length ? `মোট ${ids.length}টার মধ্যে ${shown.length}টা দেখাচ্ছে` : '';
+    let tok = 0; let tbad = 0; shown.forEach((id) => { const x = stats(kind, id); tok += x.ok; tbad += x.bad; });
+    sum.innerHTML = ids.length ? `<span class="badge b-ok">✅ আজ সফল: ${tok}টা</span><span class="badge ${tbad ? 'b-bad' : 'b-mute'}">❌ আজ ব্যর্থ: ${tbad}টা</span>` : '';
     grid.innerHTML = !ids.length ? emptyHtml
-      : (shown.length ? `<div class="grid g-auto">${shown.map((id) => cardFn(id, S.accounts[id])).join('')}</div>`
+      : (shown.length ? `<div class="grid g-auto g-acct">${shown.map((id) => withStrip(kind, id, cardFn(id, S.accounts[id]))).join('')}</div>`
         : `<div class="card empty"><h3>এই ফিল্টারে কোনো Page নেই</h3><p>ফিল্টার বদলান বা "সব দেখান" চাপুন।</p></div>`);
     if (afterDraw) afterDraw(grid);
   };
