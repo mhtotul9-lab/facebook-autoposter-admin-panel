@@ -1,4 +1,5 @@
 // Facebook Pages + Instagram pages, and the "add / edit account" window.
+import { mountList, keepVisible } from './filters.js';
 import { openFbLogin } from './fb-login.js';
 import { mountPicker, pathsSummary } from './cattree.js';
 import { $, $$, esc, bn, S, icon, openModal, closeModal, toast, saveAccount, removeAccount, slugify, TIMEZONES, CATEGORY_GROUPS, LANGUAGES, catLabel, langLabel, slotCounts, accountIssues, confirmBox, copyText } from './core.js';
@@ -88,7 +89,7 @@ function wire(view) {
   view.onchange = async (e) => {
     const t = e.target.closest('[data-action="toggle"]'); if (!t) return;
     const id = t.closest('[data-id]').dataset.id;
-    try { await saveAccount(id, { enabled: t.checked }); toast(t.checked ? 'চালু করা হয়েছে' : 'বন্ধ করা হয়েছে (এই Page-এ আর পোস্ট যাবে না)', 'ok'); } catch (err) { toast(err.message, 'bad'); t.checked = !t.checked; }
+    try { keepVisible('facebook', id); keepVisible('instagram', id); await saveAccount(id, { enabled: t.checked }); toast(t.checked ? 'চালু করা হয়েছে' : 'বন্ধ করা হয়েছে (এই Page-এ আর পোস্ট যাবে না)', 'ok'); } catch (err) { toast(err.message, 'bad'); t.checked = !t.checked; }
   };
 }
 
@@ -97,15 +98,15 @@ export function renderPages(view) {
   view.innerHTML = `
     <div class="page-head"><div class="grow"><h2>Facebook Page</h2><p>যতগুলো Page চান যোগ করুন। প্রতিটির আলাদা প্ল্যান, আলাদা ছবি/ভিডিও আর আলাদা Instagram থাকবে।</p></div>
       <div class="row wrap gap-sm"><button class="btn primary" data-action="fblogin">${icon('fb', 18)} Facebook দিয়ে Page যোগ করুন</button><button class="btn" data-action="add">${icon('plus', 18)} হাতে Token দিয়ে যোগ করুন</button></div></div>
-    ${ids.length ? `<div class="grid g-auto">${ids.map((id) => accountCard(id, S.accounts[id])).join('')}</div>`
-    : emptyState('এখনো কোনো Page যোগ করা হয়নি', 'প্রথম Facebook Page যোগ করুন — ধাপে ধাপে দেখিয়ে দেওয়া হবে। Token কোথায় পাবেন তা "সেটআপ গাইড"-এ আছে।', `<button class="btn primary" data-action="fblogin">${icon('fb', 18)} Facebook দিয়ে যোগ করুন</button> <button class="btn" data-action="add">${icon('plus', 18)} হাতে Token দিয়ে</button> <a class="btn" href="#/guide">সেটআপ গাইড দেখুন</a>`)}`;
+    <div id="listHost"></div>`;
+  mountList(view.querySelector('#listHost'), 'facebook', (id, a) => accountCard(id, a), emptyState('এখনো কোনো Page যোগ করা হয়নি', 'প্রথম Facebook Page যোগ করুন — ধাপে ধাপে দেখিয়ে দেওয়া হবে। Token কোথায় পাবেন তা "সেটআপ গাইড"-এ আছে।', `<button class="btn primary" data-action="fblogin">${icon('fb', 18)} Facebook দিয়ে যোগ করুন</button> <button class="btn" data-action="add">${icon('plus', 18)} হাতে Token দিয়ে</button> <a class="btn" href="#/guide">সেটআপ গাইড দেখুন</a>`));
   wire(view);
 }
 
 export function renderInstagram(view) {
   const ids = Object.keys(S.accounts).sort();
-  const rows = ids.map((id) => {
-    const a = S.accounts[id]; const ig = a.instagram || {}; const on = ig.enabled && (ig.userId || ig.username);
+  const cardFn = (id, a) => {
+    const ig = a.instagram || {}; const on = ig.enabled && (ig.userId || ig.username);
     const igSlots = (a.slots || []).filter((s) => (s.platforms || []).includes('instagram') && s.enabled !== false).length;
     return `<article class="card acct" data-id="${esc(id)}">
       <div class="row"><div class="avatar" style="background:linear-gradient(135deg,#f58529,#dd2a7b,#8134af)">${initial(a)}</div>
@@ -113,7 +114,7 @@ export function renderInstagram(view) {
         <span class="badge ${on ? 'b-ok' : 'b-mute'}">${on ? 'সংযুক্ত' : 'বন্ধ'}</span></div>
       <dl class="kv"><dt>Instagram-এ দিনে পোস্ট</dt><dd><b>${bn(igSlots)}টা</b></dd><dt>Facebook Page</dt><dd>${esc((a.facebook || {}).pageName || (a.facebook || {}).pageId || '—')}</dd></dl>
       <div class="row wrap gap-sm"><button class="btn primary sm" data-action="edit-ig">${icon('link', 16)} ${on ? 'সেটিং / যাচাই' : 'সংযুক্ত করুন'}</button><a class="btn sm" href="#/plan/${esc(id)}">${icon('calendar', 16)} প্ল্যান</a></div></article>`;
-  }).join('');
+  };
   view.innerHTML = `
     <div class="page-head"><div class="grow"><h2>Instagram</h2><p>Instagram পোস্ট Facebook Page-এর মতোই চলে। আলাদা সেটিং দরকার নেই — শুধু অ্যাকাউন্টটা Page-এর সাথে সংযুক্ত থাকতে হবে।</p></div></div>
     <div class="notice info" style="margin-bottom:18px">${icon('info', 20)}<div><b>Instagram চালানোর ৩টা শর্ত:</b><ol class="small" style="margin:6px 0 0;padding-left:1.2em">
@@ -121,7 +122,8 @@ export function renderInstagram(view) {
       <li>সেটা আপনার <b>Facebook Page-এর সাথে লিংক</b> করা থাকতে হবে।</li>
       <li>Meta System User-কে Instagram অ্যাকাউন্টটাও অ্যাসাইন করা এবং Token-এ <span class="kbd">instagram_basic</span> + <span class="kbd">instagram_content_publish</span> থাকতে হবে।</li></ol>
       <a href="#/guide" class="small">পুরো ধাপগুলো গাইডে দেখুন →</a></div></div>
-    ${ids.length ? `<div class="grid g-auto">${rows}</div>` : emptyState('আগে একটা Facebook Page যোগ করুন', 'Instagram-এর জন্য আগে Page দরকার, কারণ Instagram Page-এর মাধ্যমেই সংযুক্ত হয়।', `<a class="btn primary" href="#/pages">${icon('plus', 18)} Page যোগ করুন</a>`)}`;
+    <div id="listHost"></div>`;
+  mountList(view.querySelector('#listHost'), 'instagram', cardFn, emptyState('আগে একটা Facebook Page যোগ করুন', 'Instagram-এর জন্য আগে Page দরকার, কারণ Instagram Page-এর মাধ্যমেই সংযুক্ত হয়।', `<a class="btn primary" href="#/pages">${icon('plus', 18)} Page যোগ করুন</a>`));
   wire(view);
 }
 

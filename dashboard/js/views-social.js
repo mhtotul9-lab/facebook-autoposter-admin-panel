@@ -1,4 +1,5 @@
 // Threads + Pinterest: "Connect" buttons (official login, no passwords stored), status, Pinterest board choice.
+import { mountList, keepVisible } from './filters.js';
 import { $, $$, esc, S, icon, toast, saveAccount, saveSettings, auth, confirmBox } from './core.js';
 import { openAccountModal } from './views-accounts.js';
 
@@ -130,7 +131,8 @@ function renderSocial(view, kind) {
       <div class="row wrap gap-sm"><button class="btn" data-act="new-account">${icon('plus', 18)} নতুন অ্যাকাউন্ট (শুধু ${k.title})</button></div></div>
     ${hasId ? '' : `<div class="notice bad" style="margin-bottom:14px">${icon('alert', 20)}<div class="small"><b>আগে ${k.title} App ID বসাতে হবে।</b> <a href="#/settings">সেটিংসে যান</a> — ধাপগুলো <a href="#/guide">সেটআপ গাইডে</a> আছে।<br>Redirect URI হিসেবে ${k.title}-এর অ্যাপে এটা দিতে হবে: <span class="mono">${esc(redirectUri())}</span></div></div>`}
     ${pinNote}
-    ${ids.length ? `<div class="grid g-auto">${ids.map((id) => card(kind, id, S.accounts[id])).join('')}</div>` : `<div class="card empty"><div class="big">${icon(k.iconName, 30)}</div><h3>আগে একটা অ্যাকাউন্ট দরকার</h3><p>"নতুন অ্যাকাউন্ট" চেপে নাম ও বিষয় দিন, তারপর ${k.title} Connect করুন।</p></div>`}`;
+    <div id="listHost"></div>`;
+  mountList(view.querySelector('#listHost'), kind, (id, a) => card(kind, id, a), `<div class="card empty"><div class="big">${icon(k.iconName, 30)}</div><h3>আগে একটা অ্যাকাউন্ট দরকার</h3><p>"নতুন অ্যাকাউন্ট" চেপে নাম ও বিষয় দিন, তারপর ${k.title} Connect করুন।</p></div>`);
 
   view.onclick = async (e) => {
     const btn = e.target.closest('[data-act]'); if (!btn || btn.tagName === 'INPUT') return;
@@ -161,7 +163,7 @@ function renderSocial(view, kind) {
   view.onchange = async (e) => {
     const t = e.target.closest('[data-act="toggle"]'); if (!t) return;
     const id = t.closest('[data-id]').dataset.id;
-    try { await saveAccount(id, { [kind]: { enabled: t.checked } }); toast(t.checked ? 'চালু' : 'বন্ধ', 'ok'); } catch (err) { toast(err.message, 'bad'); t.checked = !t.checked; }
+    try { keepVisible(kind, id); await saveAccount(id, { [kind]: { enabled: t.checked } }); toast(t.checked ? 'চালু' : 'বন্ধ', 'ok'); } catch (err) { toast(err.message, 'bad'); t.checked = !t.checked; }
   };
 }
 

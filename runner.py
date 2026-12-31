@@ -302,7 +302,7 @@ def next_drive_file(account: dict, media_state: dict, is_video: bool, out_base: 
         return None, "Drive ব্যবহার করা যায়নি (FIREBASE_SERVICE_ACCOUNT পাওয়া যায়নি)।"
     try:
         files = client.list_folder(folder)
-        media, text_file, left = drive.pick_next(files, set(media_state.get("driveUsed") or []), is_video)
+        media, text_file, left = drive.pick_next(files, set(media_state.get("driveUsed") or []) | set(media_state.get("driveBad") or []), is_video)
         if not media:
             return None, "Drive ফোল্ডারে আর নতুন " + ("ভিডিও" if is_video else "ছবি") + " নেই।"
         suffix = Path(media["name"]).suffix.lower() or (".mp4" if is_video else ".jpg")
@@ -631,6 +631,10 @@ def process_slot(store, account_id: str, account: dict, slot: dict, now: datetim
         state["attempts"][sid] = attempts
         if attempts >= MAX_ATTEMPTS:
             state["done"][sid] = "failed"
+            if post.get("drive_id"):  # this file keeps failing: skip it from now on so the next file gets its turn
+                media_state["driveBad"] = (list(media_state.get("driveBad") or []) + [post["drive_id"]])[-200:]
+                store.set_state(f"{account_id}__media", media_state)
+                store.add_log({**base_log, "status": "skipped", "message": f"ফাইলটা ({post.get('how','')[:80]}) {MAX_ATTEMPTS} বার ব্যর্থ হওয়ায় বাদ দেওয়া হলো; পরের পোস্টে পরের ফাইল যাবে।"})
 
 
 # --------------------------------------------------------------------------------------

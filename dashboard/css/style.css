@@ -218,3 +218,9 @@ table.t tr.off td { opacity: .5; }
   .g-2, .g-3, .g-4, .form-grid { grid-template-columns: 1fr; } .g-auto { grid-template-columns: 1fr; }
   .tl { grid-template-columns: 52px 16px 1fr; } .tl > :last-child { grid-column: 3; }
 }
+
+/* list filter bar */
+.flt { display: grid; grid-template-columns: 2fr repeat(4, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 16px; }
+.flt input, .flt select { width: 100%; min-width: 0; }
+.flt-count { grid-column: 1 / -1; }
+@media (max-width: 900px) { .flt { grid-template-columns: 1fr 1fr; } .flt input[type=search] { grid-column: 1 / -1; } }

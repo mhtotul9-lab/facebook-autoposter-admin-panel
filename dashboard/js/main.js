@@ -57,9 +57,14 @@ function permissionBanner() {
   return `<div class="notice bad" style="margin-bottom:18px">${icon('alert', 20)}<div><b>ডেটা আনতে সমস্যা:</b> ${esc(e.message || e.code)}</div></div>`;
 }
 
+let lastRouteKey = '';
 async function render() {
   const view = $('#view');
+  const prevKey = lastRouteKey; const prevY = window.scrollY;
+  const ae = document.activeElement; const focusKey = ae && ae.dataset && ae.dataset.flt ? ae.dataset.flt : null;
+  const caret = focusKey && ae.selectionStart !== undefined ? ae.selectionStart : null;
   current = parse();
+  lastRouteKey = current.name + '/' + (current.arg || '');
   updateChrome();
   const route = ROUTES[current.name];
   if (S.error && S.error.code === 'permission-denied') { view.onclick = null; view.innerHTML = permissionBanner(); return; }
@@ -68,7 +73,11 @@ async function render() {
   renderedWithData = true;
   view.onclick = null; view.onchange = null;
   try { await route.render(view, current.arg); } catch (err) { console.error(err); view.innerHTML = `<div class="notice bad">${icon('alert', 20)}<div>পেজটা দেখাতে সমস্যা হয়েছে: ${esc(err.message)}</div></div>`; }
-  window.scrollTo({ top: 0 });
+  if (prevKey === lastRouteKey) {
+    // live data refresh on the same page (e.g. after an on/off switch): stay exactly where the admin was
+    window.scrollTo({ top: prevY });
+    if (focusKey) { const el = view.querySelector(`[data-flt="${focusKey}"]`); if (el) { el.focus(); try { if (caret !== null) el.setSelectionRange(caret, caret); } catch (e) { /* select has no caret */ } } }
+  } else window.scrollTo({ top: 0 });
 }
 
 async function onRouteChange() {

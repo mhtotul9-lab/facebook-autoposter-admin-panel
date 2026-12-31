@@ -101,19 +101,48 @@ def fb_photo_url(page_token: str, photo_id: str) -> str:
     return images[0]["source"]
 
 
+GRAPH_VIDEO = GRAPH.replace("://graph.facebook.com", "://graph-video.facebook.com")
+VIDEO_CHUNK = 8 * 1024 * 1024
+
+
 def fb_publish_video(page_token: str, page_id: str, video: Path, caption: str) -> str:
-    """Normal (non-Reel) Page video. Good for horizontal or long videos."""
+    """Normal (non-Reel) Page video, uploaded in chunks (start -> transfer... -> finish) so big files never hit HTTP 413."""
+    size = video.stat().st_size
+    start = _check(requests.post(f"{GRAPH_VIDEO}/{page_id}/videos", timeout=120,
+                                 data={"upload_phase": "start", "file_size": str(size), "access_token": page_token}),
+                   "Facebook video upload (start)")
+    session, video_id = str(start.get("upload_session_id", "")), str(start.get("video_id", ""))
+    if not session or not video_id:
+        raise PostError(f"Facebook video start returned no session: {start}")
+    lo, hi = int(start.get("start_offset", 0)), int(start.get("end_offset", 0))
     with video.open("rb") as handle:
-        response = requests.post(
-            f"{GRAPH}/{page_id}/videos",
-            data={"description": caption, "published": "true", "access_token": page_token},
-            files={"source": (video.name, handle, "video/mp4")},
-            timeout=1800,
-        )
-    data = _check(response, "Facebook video upload")
-    if "id" not in data:
-        raise PostError(f"Facebook did not return a video id: {data}")
-    return str(data["id"])
+        while lo < size and hi > lo:
+            handle.seek(lo)
+            chunk = handle.read(min(hi - lo, VIDEO_CHUNK))
+            last: PostError | None = None
+            for attempt in range(3):
+                try:
+                    reply = _check(requests.post(
+                        f"{GRAPH_VIDEO}/{page_id}/videos", timeout=900,
+                        data={"upload_phase": "transfer", "start_offset": str(lo), "upload_session_id": session,
+                              "access_token": page_token},
+                        files={"video_file_chunk": (video.name, chunk, "application/octet-stream")}),
+                        "Facebook video upload (chunk)")
+                    break
+                except PostError as exc:
+                    last = exc
+                    time.sleep(5 * (attempt + 1))
+            else:
+                assert last is not None
+                raise last
+            lo, hi = int(reply.get("start_offset", size)), int(reply.get("end_offset", size))
+    finish = _check(requests.post(f"{GRAPH_VIDEO}/{page_id}/videos", timeout=300,
+                                  data={"upload_phase": "finish", "upload_session_id": session, "description": caption,
+                                        "published": "true", "access_token": page_token}),
+                    "Facebook video upload (finish)")
+    if finish.get("success") is False:
+        raise PostError(f"Facebook did not accept the video: {finish}")
+    return video_id
 
 
 def fb_publish_reel(page_token: str, page_id: str, video: Path, caption: str) -> str:
