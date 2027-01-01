@@ -280,7 +280,7 @@ def category_info(account: dict) -> dict:
 
 
 def language_code(account: dict) -> str:
-    return str(account.get("language") or "bn").strip() or "bn"
+    return str(account.get("language") or "en").strip() or "en"
 
 
 def language_name(code: str) -> str:

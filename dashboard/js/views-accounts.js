@@ -51,7 +51,7 @@ function accountCard(id, a) {
     </div>
     <dl class="kv">
       <dt>দিনে পোস্ট</dt><dd><b>${bn(c.total)}টা</b> <span class="muted small">(ছবি ${bn(c.image)} · ভিডিও ${bn(c.video)} · কার্ড ${bn(c.card)} · AI ছবি ${bn(c.ai_image)} · ট্রেন্ড ${bn(c.trend)})</span></dd>
-      <dt>ক্যাটেগরি · ভাষা</dt><dd><b>${esc((a.categoryPaths || []).length ? pathsSummary(a.categoryPaths) : (a.category ? catLabel(a.category) : 'বাছাই হয়নি'))}</b> · ${esc(langLabel(a.language || 'bn'))}</dd>
+      <dt>ক্যাটেগরি · ভাষা</dt><dd><b>${esc((a.categoryPaths || []).length ? pathsSummary(a.categoryPaths) : (a.category ? catLabel(a.category) : 'বাছাই হয়নি'))}</b> · ${esc(langLabel(a.language || 'en'))}</dd>
       <dt>মিডিয়ার উৎস</dt><dd>${a.driveFolderUrl ? '<span class="badge b-ok">Google Drive</span> ' : ''}<span class="muted small">GitHub ফোল্ডার${a.driveFolderUrl ? ' (বিকল্প)' : ''}</span></dd>
       <dt>সময় অঞ্চল</dt><dd>${esc(a.timezone || 'Asia/Dhaka')}</dd>
       <dt>মিডিয়া ফোল্ডার</dt><dd class="mono">accounts/${esc(id)}/</dd>
@@ -133,7 +133,7 @@ export function openAccountModal(id, startStep = 1) {
   const src = isNew ? {} : S.accounts[id];
   const draft = {
     id: id || '', name: src.name || '', brandName: src.brandName || '', niche: src.niche || '', category: src.category || '', categoryPaths: Array.isArray(src.categoryPaths) ? [...src.categoryPaths] : [], country: src.country || '',
-    language: (LANGUAGES.some((l) => l[0] === (src.language || 'bn')) ? (src.language || 'bn') : '_other'), languageOther: LANGUAGES.some((l) => l[0] === (src.language || 'bn')) ? '' : (src.language || ''), timezone: src.timezone || 'Asia/Dhaka',
+    language: (LANGUAGES.some((l) => l[0] === (src.language || 'en')) ? (src.language || 'en') : '_other'), languageOther: LANGUAGES.some((l) => l[0] === (src.language || 'en')) ? '' : (src.language || ''), timezone: src.timezone || 'Asia/Dhaka',
     pageId: (src.facebook || {}).pageId || '', token: '', hadToken: !!(src.facebook || {}).token,
     pageName: (src.facebook || {}).pageName || '', verifiedAt: (src.facebook || {}).verifiedAt || null,
     igEnabled: !!(src.instagram || {}).enabled, igUserId: (src.instagram || {}).userId || '', igUsername: (src.instagram || {}).username || '',
@@ -231,7 +231,7 @@ export function openAccountModal(id, startStep = 1) {
       if (isNew && S.accounts[newId]) { toast('এই আইডি আগে থেকেই আছে, অন্যটা দিন', 'bad'); step = 1; render(root); return; }
       const data = {
         name: draft.name, brandName: draft.brandName || draft.name, niche: draft.niche, country: draft.country || '', category: draft.category || 'other', categoryPaths: draft.categoryPaths,
-        language: draft.language === '_other' ? (draft.languageOther || 'en') : (draft.language || 'bn'), timezone: draft.timezone, enabled: isNew ? true : S.accounts[id].enabled !== false,
+        language: draft.language === '_other' ? (draft.languageOther || 'en') : (draft.language || 'en'), timezone: draft.timezone, enabled: isNew ? true : S.accounts[id].enabled !== false,
         facebook: { enabled: true, pageId: draft.pageId, pageName: draft.pageName || '', ...(draft.verifiedAt ? { verifiedAt: draft.verifiedAt } : {}), ...(draft.token ? { token: draft.token } : {}) },
         instagram: { enabled: !!draft.igEnabled, userId: draft.igUserId || '', username: (draft.igUsername || '').replace(/^@/, '') },
       };

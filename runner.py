@@ -317,7 +317,13 @@ def pick_comment(account: dict, number: int) -> str:
     """The text to comment under the new post: one line of `commentLines` (rotating), {topic} = the post's topic. '' = no comment."""
     if not account.get("commentEnabled"):
         return ""
-    lines = [ln.strip().replace("⏎", "\n") for ln in str(account.get("commentLines") or "").split("\n") if ln.strip()]
+    # A blank line separates one comment from the next; lines written together (no blank line) are ONE comment.
+    raw = str(account.get("commentLines") or "").replace("\r", "")
+    lines = []
+    for block in re.split(r"\n\s*\n", raw):
+        parts = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        if parts:
+            lines.append("\n".join(parts).replace("⏎", "\n"))
     if not lines:
         return ""
     text = lines[number % len(lines)]
